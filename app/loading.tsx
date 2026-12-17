@@ -1,12 +1,8 @@
+// Indicador circular de progreso de M3: 48 dp, trazo de 4 dp, color primario.
 export default function Loading() {
   return (
-    <main style={{ height: "100dvh", background: "#FAFAF8", display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <div style={{
-        width: 36, height: 36, borderRadius: "50%",
-        border: "3px solid #E4E4E0", borderTopColor: "#0E9F6E",
-        animation: "girar 0.8s linear infinite",
-      }} />
-      <style>{`@keyframes girar { to { transform: rotate(360deg) } }`}</style>
+    <main className="flex h-dvh items-center justify-center bg-surface" aria-busy="true" aria-label="Cargando">
+      <div className="anim-girar size-12 rounded-full border-4 border-outline-variant border-t-primary" />
     </main>
   )
 }
