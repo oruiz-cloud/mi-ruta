@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist } from "next/font/google";
 import "./globals.css";
 
@@ -12,6 +12,15 @@ export const metadata: Metadata = {
   description: "Sabé dónde está tu bus, en tiempo real.",
 };
 
+// viewport-fit=cover deja que la app use toda la pantalla; los bordes seguros se
+// respetan con env(safe-area-inset-*) en cada pantalla (design.md §2).
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#0B6E4F", // color primary de design.md
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -21,7 +30,6 @@ export default function RootLayout({
     <html lang="es" className={`${geist.variable} h-full antialiased`}>
       <head>
         <link rel="manifest" href="/manifest.json" />
-        <meta name="theme-color" content="#0E9F6E" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta name="apple-mobile-web-app-title" content="Mi Ruta" />

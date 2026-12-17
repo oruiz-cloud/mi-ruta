@@ -5,22 +5,18 @@ import dynamic from "next/dynamic"
 import Image from "next/image"
 import { RUTAS } from "@/lib/rutas"
 import { supabase } from "@/lib/supabase"
+import { ALTO_FILA, CURVA, DURACION, prefiereMenosMovimiento } from "@/lib/tokens"
 import { Reporte, Ruta, TipoReporte } from "@/types"
-import { IconoBus, IconoPin, IconoPinBloqueado, IconoRed, IconoCheck, IconoReloj, IconoAlerta, Insignia } from "@/components/Iconos"
+import { IconoBus, IconoPin, IconoPinBloqueado, IconoRed, IconoCheck, IconoReloj, IconoAlerta, IconoMiUbicacion, Insignia } from "@/components/Iconos"
 import PantallaFrame from "@/components/PantallaFrame"
 import Boton from "@/components/Boton"
 import BannerFlotante from "@/components/BannerFlotante"
-
-const INK = "#14171A"
-const INK_SUAVE = "#5C6470"
-const ACENTO = "#0E9F6E"
-const PELIGRO = "#DC2626"
 
 const MapaLeaflet = dynamic(() => import("@/components/MapaLeaflet"), { ssr: false })
 
 type Modo = "idle" | "en_bus" | "esperando"
 type EstadoReporte = "idle" | "cargando" | "activo" | "sin_conexion"
-type ModoPicker = "nuevo" | "cambiar" // NUEVO
+type ModoPicker = "nuevo" | "cambiar"
 
 type FilaReporte = {
   id: number | string
@@ -39,18 +35,32 @@ const TIMEOUT_REPORTE = 20 * 60 * 1000
 const TIMEOUT_GPS = 30 * 60 * 1000
 const MAX_INTENTOS = 3
 const INTERVALO_REINTENTO = 30000
-const ITEM_HEIGHT = 80
-const AVISO_VENCIMIENTO = 2 * 60 * 1000 // NUEVO: avisar cuando falten 2 min o menos
+const AVISO_VENCIMIENTO = 2 * 60 * 1000 // avisar cuando falten 2 min o menos
+const DURACION_SNACKBAR = 4000 // snackbar "corto" de M3
+
+// Selector de rutas: 5 filas visibles de 56 dp; la del centro es la elegida.
+const FILAS_VISIBLES = 5
+const FILAS_RELLENO = Math.floor(FILAS_VISIBLES / 2)
+// Arrastre de la hoja inferior: se cierra pasando 120 dp o soltando a más de 800 dp/s.
+const UMBRAL_CIERRE_DP = 120
+const UMBRAL_CIERRE_VELOCIDAD = 800
+
+function vibrar() {
+  if (typeof navigator.vibrate === "function") navigator.vibrate(8)
+}
 
 export default function Home() {
   const [onboardingVisto, setOnboardingVisto] = useState(true)
   const [onboardingPaso, setOnboardingPaso] = useState(0)
   const [modo, setModo] = useState<Modo>("idle")
-  const [modoPicker, setModoPicker] = useState<ModoPicker>("nuevo") // NUEVO
+  const [modoPicker, setModoPicker] = useState<ModoPicker>("nuevo")
   const [pickerAbierto, setPickerAbierto] = useState(false)
+  const [pickerCerrando, setPickerCerrando] = useState(false)
+  const [desplazamientoHoja, setDesplazamientoHoja] = useState(0)
+  const [arrastrandoHoja, setArrastrandoHoja] = useState(false)
   const [rutaSeleccionada, setRutaSeleccionada] = useState<Ruta | null>(null)
   const [indiceRuta, setIndiceRuta] = useState(0)
-  const [busquedaRuta, setBusquedaRuta] = useState("") // NUEVO
+  const [busquedaRuta, setBusquedaRuta] = useState("")
   const [estadoReporte, setEstadoReporte] = useState<EstadoReporte>("idle")
   const [reporteActivo, setReporteActivo] = useState<Reporte | null>(null)
   const [reportes, setReportes] = useState<Reporte[]>([])
@@ -59,11 +69,13 @@ export default function Home() {
   const [confirmacionVisible, setConfirmacionVisible] = useState(false)
   const [ultimaActividad, setUltimaActividad] = useState(Date.now())
   const [gpsError, setGpsError] = useState(false)
-  const [ahora, setAhora] = useState(Date.now()) // NUEVO: para calcular tiempo restante del reporte
-  const isDragging = useRef(false)
-  const startY = useRef(0)
-  const startIndex = useRef(0)
-  const ultimoIndiceVibrado = useRef(0)
+  const [ahora, setAhora] = useState(Date.now()) // para calcular tiempo restante del reporte
+  const [seguirMapa, setSeguirMapa] = useState(true)
+  const [centrarToken, setCentrarToken] = useState(0)
+  const indiceRutaRef = useRef(0)
+  const listaRutasRef = useRef<HTMLDivElement>(null)
+  const scrollFrameRef = useRef(0)
+  const arrastreHoja = useRef<{ y0: number; t0: number } | null>(null)
   const dialogPickerRef = useRef<HTMLDialogElement>(null)
 
   // Verificar si GPS está disponible
@@ -163,13 +175,21 @@ export default function Home() {
   }, [pickerAbierto])
 
   // Abrir/cerrar el <dialog> nativo del picker en sincro con el estado
-  // (showModal() da foco inicial, trampa de foco y cierre con Escape gratis)
+  // (showModal() da foco inicial, trampa de foco y cierre con Escape gratis).
+  // Al abrir, la lista salta sin animación a la ruta actual.
   useEffect(() => {
     const dialogo = dialogPickerRef.current
     if (!dialogo) return
-    if (pickerAbierto && !dialogo.open) dialogo.showModal()
-    else if (!pickerAbierto && dialogo.open) dialogo.close()
+    if (pickerAbierto && !dialogo.open) {
+      dialogo.showModal()
+      requestAnimationFrame(() => irAFila(indiceRutaRef.current, false))
+    } else if (!pickerAbierto && dialogo.open) {
+      dialogo.close()
+    }
+    // irAFila solo usa refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickerAbierto])
+
 
   // NUEVO: reloj interno que se actualiza cada 15s mientras hay un reporte activo,
   // para poder calcular cuánto le queda antes de vencer sin refrescar la página
@@ -196,7 +216,7 @@ export default function Home() {
 
   function mostrarConfirmacion() {
     setConfirmacionVisible(true)
-    setTimeout(() => setConfirmacionVisible(false), 2000)
+    setTimeout(() => setConfirmacionVisible(false), DURACION_SNACKBAR)
   }
 
   function conteoActivos(rutaId: string) {
@@ -221,46 +241,90 @@ export default function Home() {
     )
   }
 
-  function onTouchStart(e: React.TouchEvent) {
-    isDragging.current = true
-    startY.current = e.touches[0].clientY
-    startIndex.current = indiceRuta
-    ultimoIndiceVibrado.current = indiceRuta
-  }
-
-  function onTouchMove(e: React.TouchEvent) {
-    if (!isDragging.current) return
-    const delta = startY.current - e.touches[0].clientY
-    const newIndex = Math.round(startIndex.current + delta / ITEM_HEIGHT)
-    const indiceClamp = Math.max(0, Math.min(RUTAS.length - 1, newIndex))
-    setIndiceRuta(indiceClamp)
-
-    if (indiceClamp !== ultimoIndiceVibrado.current) {
-      ultimoIndiceVibrado.current = indiceClamp
-      if (typeof navigator.vibrate === "function") {
-        navigator.vibrate(8)
-      }
+  // Cierre de la hoja inferior: sale hacia abajo con curva acelerada (corta-4) y el
+  // scrim se desvanece; recién al terminar se cierra el <dialog> (design.md §8).
+  function cerrarPicker() {
+    if (!pickerAbierto || pickerCerrando) return
+    if (prefiereMenosMovimiento()) {
+      setPickerAbierto(false)
+      setDesplazamientoHoja(0)
+      return
     }
+    setPickerCerrando(true)
+    setTimeout(() => {
+      setPickerAbierto(false)
+      setPickerCerrando(false)
+      setDesplazamientoHoja(0)
+    }, DURACION.corta4)
   }
 
-  function onTouchEnd() {
-    isDragging.current = false
+  // Arrastrar el asa (o el título) hacia abajo cierra la hoja, como en Android.
+  function onAsaPointerDown(e: React.PointerEvent) {
+    e.currentTarget.setPointerCapture(e.pointerId)
+    arrastreHoja.current = { y0: e.clientY, t0: performance.now() }
+    setArrastrandoHoja(true)
   }
 
-  // NUEVO: buscar ruta por número escrito y saltar el selector a esa posición
+  function onAsaPointerMove(e: React.PointerEvent) {
+    if (!arrastreHoja.current) return
+    setDesplazamientoHoja(Math.max(0, e.clientY - arrastreHoja.current.y0))
+  }
+
+  function onAsaPointerUp(e: React.PointerEvent) {
+    if (!arrastreHoja.current) return
+    const dy = Math.max(0, e.clientY - arrastreHoja.current.y0)
+    const segundos = Math.max(0.001, (performance.now() - arrastreHoja.current.t0) / 1000)
+    arrastreHoja.current = null
+    setArrastrandoHoja(false)
+    if (dy > UMBRAL_CIERRE_DP || dy / segundos > UMBRAL_CIERRE_VELOCIDAD) cerrarPicker()
+    else setDesplazamientoHoja(0) // vuelve a su lugar (media-1, standard)
+  }
+
+  // Lista con ajuste (scroll snap): el scroll nativo da inercia, rueda del mouse y
+  // teclado. Se calcula la fila centrada en cada frame de scroll.
+  function irAFila(indice: number, suave = true) {
+    const lista = listaRutasRef.current
+    if (!lista) return
+    lista.scrollTo({ top: indice * ALTO_FILA, behavior: suave && !prefiereMenosMovimiento() ? "smooth" : "auto" })
+  }
+
+  function onScrollLista() {
+    cancelAnimationFrame(scrollFrameRef.current)
+    scrollFrameRef.current = requestAnimationFrame(() => {
+      const lista = listaRutasRef.current
+      if (!lista) return
+      const indice = Math.max(0, Math.min(RUTAS.length - 1, Math.round(lista.scrollTop / ALTO_FILA)))
+      if (indice !== indiceRutaRef.current) {
+        indiceRutaRef.current = indice
+        setIndiceRuta(indice)
+        vibrar()
+      }
+    })
+  }
+
+  function onTeclaLista(e: React.KeyboardEvent) {
+    const actual = indiceRutaRef.current
+    const destinos: Record<string, number> = {
+      ArrowDown: actual + 1, ArrowUp: actual - 1, Home: 0, End: RUTAS.length - 1,
+      PageDown: actual + FILAS_VISIBLES, PageUp: actual - FILAS_VISIBLES,
+    }
+    if (e.key === "Enter") { e.preventDefault(); confirmarRuta(); return }
+    if (!(e.key in destinos)) return
+    e.preventDefault()
+    irAFila(Math.max(0, Math.min(RUTAS.length - 1, destinos[e.key])))
+  }
+
+  // Buscar ruta por número escrito y desplazar el selector hasta ella
   function onCambiarBusqueda(valor: string) {
     const soloNumeros = valor.replace(/[^0-9]/g, "")
     setBusquedaRuta(soloNumeros)
     const encontrada = RUTAS.findIndex(r => r.id === soloNumeros)
-    if (encontrada !== -1) {
-      setIndiceRuta(encontrada)
-      if (typeof navigator.vibrate === "function") navigator.vibrate(8)
-    }
+    if (encontrada !== -1) irAFila(encontrada)
   }
 
   async function confirmarRuta() {
-    const ruta = RUTAS[indiceRuta]
-    setPickerAbierto(false)
+    const ruta = RUTAS[indiceRutaRef.current]
+    cerrarPicker()
 
     // NUEVO: si estamos cambiando la ruta de un reporte ya activo, solo actualizamos ese registro
     if (modoPicker === "cambiar" && reporteActivo) {
@@ -353,10 +417,11 @@ export default function Home() {
     setOnboardingVisto(true)
   }
 
-  // NUEVO ORDEN: primero el onboarding, después los permisos de GPS.
+  // Orden: primero el onboarding, después los permisos de GPS.
   // Así el usuario entiende para qué sirve la app antes de que le pidamos su ubicación.
 
-  // Onboarding
+  // Onboarding — los pasos usan la transición de eje compartido X; entre pantallas,
+  // fundido cruzado (design.md §8). Grilla: márgenes de 16 dp, ritmo de 8 dp.
   if (!onboardingVisto) {
     const pasos = [
       { Icono: IconoBus, titulo: "Reportá dónde vas", texto: "Decinos si estás en el bus o esperando uno. Solo toma dos toques." },
@@ -364,36 +429,38 @@ export default function Home() {
       { Icono: IconoRed, titulo: "Todos ganamos", texto: "Mientras más personas reporten, mejor información tenemos todos. Es gratis." },
     ]
     const paso = pasos[onboardingPaso]
+    const esUltimo = onboardingPaso === pasos.length - 1
     return (
       <PantallaFrame>
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", padding: "28px 32px 40px" }}>
-          <Image src="/logo-ink.svg" alt="Mi Ruta" width={72} height={90} style={{ opacity: 0.85 }} loading="eager" />
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
-            <Insignia tamano={116} colorFondo="rgba(14,159,110,0.12)" colorAcento={ACENTO}>
-              <paso.Icono size={52} color={ACENTO} strokeWidth={1.75} />
+        <div className="anim-fundido-cruzado flex flex-1 flex-col px-4 pt-6 pb-[calc(24px+env(safe-area-inset-bottom))]">
+          <Image src="/logo-ink.svg" alt="Mi Ruta" width={72} height={90} className="opacity-85" loading="eager" />
+          <div key={onboardingPaso} className="anim-eje-x flex flex-1 flex-col items-center justify-center text-center">
+            <Insignia tamano={112}>
+              <paso.Icono size={56} strokeWidth={1.75} />
             </Insignia>
-            <h1 style={{ fontSize: 27, fontWeight: 700, color: INK, marginBottom: 12, letterSpacing: -0.5 }}>{paso.titulo}</h1>
-            <p style={{ fontSize: 16, color: INK_SUAVE, lineHeight: 1.6, marginBottom: 32, maxWidth: 280 }}>{paso.texto}</p>
-            <div style={{ display: "flex", gap: 8 }}>
-              {pasos.map((_, i) => (
-                <div key={i} style={{
-                  height: 8, borderRadius: 4,
-                  background: i === onboardingPaso ? ACENTO : "#E4E4E0",
-                  width: i === onboardingPaso ? 28 : 8,
-                  transition: "all 0.3s"
-                }} />
-              ))}
-            </div>
+            <h1 className="mb-3 text-headline-medium text-on-surface">{paso.titulo}</h1>
+            <p className="mb-8 max-w-[36ch] text-body-large text-on-surface-variant">{paso.texto}</p>
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {onboardingPaso < pasos.length - 1 ? (
-              <Boton tamano="mediano" onClick={() => setOnboardingPaso(p => p + 1)}>Siguiente</Boton>
-            ) : (
-              <Boton tamano="mediano" onClick={terminarOnboarding}>Empezar</Boton>
-            )}
-            <button onClick={terminarOnboarding} style={{ background: "none", border: "none", color: "#8B929C", fontSize: 15, cursor: "pointer", padding: "10px" }}>
-              Saltar
-            </button>
+          <div className="mb-8 flex justify-center gap-2" role="progressbar" aria-valuemin={1} aria-valuemax={pasos.length} aria-valuenow={onboardingPaso + 1} aria-label={`Paso ${onboardingPaso + 1} de ${pasos.length}`}>
+            {pasos.map((_, i) => (
+              <div
+                key={i}
+                className={`h-2 rounded-full transition-all duration-(--duracion-media-2) ease-standard ${i === onboardingPaso ? "w-6 bg-primary" : "w-2 bg-outline-variant"}`}
+              />
+            ))}
+          </div>
+          <div className="flex flex-col gap-2">
+            <Boton tamano="mediano" onClick={esUltimo ? terminarOnboarding : () => setOnboardingPaso(p => p + 1)}>
+              {esUltimo ? "Empezar" : "Siguiente"}
+            </Boton>
+            <div className="flex justify-between">
+              {onboardingPaso > 0 ? (
+                <Boton variante="texto" tamano="chico" full={false} onClick={() => setOnboardingPaso(p => p - 1)}>Atrás</Boton>
+              ) : <span />}
+              {!esUltimo && (
+                <Boton variante="texto" tamano="chico" full={false} onClick={terminarOnboarding}>Saltar</Boton>
+              )}
+            </div>
           </div>
         </div>
       </PantallaFrame>
@@ -404,14 +471,12 @@ export default function Home() {
   if (gpsPermiso === "pendiente") {
     return (
       <PantallaFrame>
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "0 32px", textAlign: "center" }}>
-          <Insignia tamano={100} colorFondo="rgba(14,159,110,0.1)" colorAcento={ACENTO}>
-            <IconoPin size={44} color={ACENTO} strokeWidth={1.75} />
+        <div className="anim-fundido-cruzado flex flex-1 flex-col items-center justify-center px-4 pb-[calc(24px+env(safe-area-inset-bottom))] text-center">
+          <Insignia tamano={96}>
+            <IconoPin size={48} strokeWidth={1.75} />
           </Insignia>
-          <h1 style={{ fontSize: 26, fontWeight: 700, color: "#14171A", marginBottom: 12, letterSpacing: -0.5 }}>
-            Activá tu ubicación
-          </h1>
-          <p style={{ fontSize: 16, color: "#5C6470", lineHeight: 1.6, marginBottom: 40, maxWidth: 280 }}>
+          <h1 className="mb-3 text-headline-medium text-on-surface">Activá tu ubicación</h1>
+          <p className="mb-10 max-w-[36ch] text-body-large text-on-surface-variant">
             Mi Ruta necesita saber dónde estás para mostrarte los buses cercanos en tiempo real.
           </p>
           <Boton onClick={pedirGPS}>Activar ubicación</Boton>
@@ -424,17 +489,15 @@ export default function Home() {
   if (gpsPermiso === "denegado") {
     return (
       <PantallaFrame>
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "0 32px", textAlign: "center" }}>
-          <Insignia tamano={100} colorFondo="rgba(220,38,38,0.1)" colorAcento={PELIGRO}>
-            <IconoPinBloqueado size={44} color={PELIGRO} strokeWidth={1.75} />
+        <div className="anim-fundido-cruzado flex flex-1 flex-col items-center justify-center px-4 pb-[calc(24px+env(safe-area-inset-bottom))] text-center">
+          <Insignia tamano={96} tono="error">
+            <IconoPinBloqueado size={48} strokeWidth={1.75} />
           </Insignia>
-          <h1 style={{ fontSize: 26, fontWeight: 700, color: "#14171A", marginBottom: 12, letterSpacing: -0.5 }}>
-            Ubicación bloqueada
-          </h1>
-          <p style={{ fontSize: 16, color: "#5C6470", lineHeight: 1.6, marginBottom: 40, maxWidth: 280 }}>
+          <h1 className="mb-3 text-headline-medium text-on-surface">Ubicación bloqueada</h1>
+          <p className="mb-10 max-w-[36ch] text-body-large text-on-surface-variant">
             Activá el permiso de ubicación en la configuración de tu navegador y recargá la página.
           </p>
-          <Boton onClick={() => window.location.reload()}>Ya lo activé — recargar</Boton>
+          <Boton onClick={() => window.location.reload()}>Ya lo activé, recargar</Boton>
         </div>
       </PantallaFrame>
     )
@@ -444,257 +507,257 @@ export default function Home() {
     ? reportes.filter(r => r.rutaId === rutaSeleccionada.id && r.tipo === "en_bus")
     : []
 
+  const cargando = estadoReporte === "cargando"
+  const minutosRestantes = Math.max(1, Math.ceil((tiempoRestante ?? 0) / 60000))
+
+  // Snackbar visible (uno a la vez, por prioridad: confirmación > error > aviso)
+  let snackbar: React.ReactNode = null
+  if (confirmacionVisible) {
+    snackbar = (
+      <BannerFlotante variante="exito" icono={<IconoCheck size={20} strokeWidth={2.25} />}>
+        Reporte publicado
+      </BannerFlotante>
+    )
+  } else if (estadoReporte === "sin_conexion") {
+    snackbar = (
+      <BannerFlotante variante="error" icono={<IconoAlerta size={20} strokeWidth={2.25} />}>
+        Sin conexión. Tu reporte no está activo.
+      </BannerFlotante>
+    )
+  } else if (estadoReporte === "activo" && gpsError) {
+    snackbar = (
+      <BannerFlotante variante="error" icono={<IconoAlerta size={20} strokeWidth={2.25} />}>
+        No pudimos actualizar tu ubicación. Revisá el GPS.
+      </BannerFlotante>
+    )
+  } else if (estadoReporte === "activo" && reporteApuntoDeVencer) {
+    snackbar = (
+      <BannerFlotante
+        variante="advertencia"
+        icono={<IconoReloj size={20} strokeWidth={2.25} />}
+        accion={
+          <Boton variante="advertencia" tamano="chico" full={false} onClick={refrescarReporte}>
+            Sigo aquí, actualizar
+          </Boton>
+        }
+      >
+        Tu reporte vence en {minutosRestantes} min
+      </BannerFlotante>
+    )
+  }
+
+  const tituloPicker = modoPicker === "cambiar" ? "¿A qué ruta cambiás?" : modo === "en_bus" ? "¿En qué bus vas?" : "¿Qué bus esperás?"
+
   return (
     <PantallaFrame>
-      {/* Mapa */}
-      <div style={{ flex: 1, position: "relative", minHeight: 0, borderRadius: "0 0 28px 28px", overflow: "hidden", boxShadow: "0 4px 20px rgba(0,0,0,0.08)" }}>
-        {gpsPermiso === "ok" && (
-          <MapaLeaflet reportes={reportesFiltrados} rutaSeleccionadaId={rutaSeleccionada?.id ?? null} miPosicion={miPosicion} reporteActivo={reporteActivo} />
-        )}
+      <div className="anim-fundido-cruzado flex min-h-0 flex-1 flex-col">
+        {/* Mapa */}
+        <div className="relative min-h-0 flex-1 overflow-hidden rounded-b-xl shadow-elev-1">
+          {gpsPermiso === "ok" && (
+            <MapaLeaflet
+              reportes={reportesFiltrados}
+              rutaSeleccionadaId={rutaSeleccionada?.id ?? null}
+              miPosicion={miPosicion}
+              reporteActivo={reporteActivo}
+              seguir={seguirMapa}
+              onDejarDeSeguir={() => setSeguirMapa(false)}
+              centrarToken={centrarToken}
+            />
+          )}
 
-        <div style={{ position: "absolute", top: 16, left: 16, zIndex: 999, pointerEvents: "none", filter: "drop-shadow(0px 2px 8px rgba(0,0,0,0.2))" }}>
-          <Image src="/icono.svg" alt="Mi Ruta" width={44} height={44} loading="eager" />
-        </div>
-
-        {estadoReporte === "activo" && reporteActivo && (
-          <div style={{
-            position: "absolute", top: 16, left: 68, right: 16, zIndex: 1000,
-            background: "rgba(255,255,255,0.96)", backdropFilter: "blur(8px)",
-            borderRadius: 14, padding: "12px 16px",
-            display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10,
-            boxShadow: "0 2px 16px rgba(0,0,0,0.1)"
-          }}>
-            <span style={{ fontSize: 15, color: "#14171A", fontWeight: 600, display: "flex", alignItems: "center" }}>
-              <span style={{
-                width: 10, height: 10, borderRadius: "50%",
-                backgroundColor: "#0E9F6E",
-                animation: "pulso 1.5s ease-in-out infinite",
-                marginRight: 10, flexShrink: 0,
-              }} />
-              {reporteActivo.tipo === "en_bus" ? "Viajando en la ruta" : "Esperando la ruta"}&nbsp;{reporteActivo.rutaNombre}
-            </span>
-            {reporteActivo.tipo === "esperando" && reportesFiltrados.length === 0 && (
-              <span style={{ color: INK_SUAVE, fontSize: 12, fontWeight: 600, background: "#F0F0EE", padding: "4px 10px", borderRadius: 20, flexShrink: 0 }}>
-                Sin actividad
-              </span>
+          {/* Franja superior: logo + estado (grilla de 16 dp) */}
+          <div className="pointer-events-none absolute inset-x-4 top-4 z-[1000] flex items-start gap-4">
+            <Image src="/icono.svg" alt="Mi Ruta" width={40} height={40} loading="eager" className="shrink-0 drop-shadow-md" />
+            {estadoReporte === "activo" && reporteActivo && (
+              <div role="status" className="anim-snackbar flex min-h-12 flex-1 items-center justify-between gap-3 rounded-lg bg-surface-container-lowest/95 px-4 py-2 shadow-elev-2 backdrop-blur">
+                <span className="flex min-w-0 items-center gap-3 text-title-medium text-on-surface">
+                  <span aria-hidden className="anim-pulso size-2.5 shrink-0 rounded-full bg-marca" />
+                  <span className="truncate">
+                    {reporteActivo.tipo === "en_bus" ? "Viajando en la ruta" : "Esperando la ruta"} {reporteActivo.rutaNombre}
+                  </span>
+                </span>
+                {reporteActivo.tipo === "esperando" && reportesFiltrados.length === 0 && (
+                  <span className="shrink-0 rounded-sm bg-surface-container px-2 py-1 text-label-medium text-on-surface-variant">
+                    Sin actividad
+                  </span>
+                )}
+              </div>
             )}
           </div>
-        )}
 
-        {confirmacionVisible && (
-          <BannerFlotante variante="exito" animar icono={<IconoCheck size={22} color={ACENTO} strokeWidth={2.25} />}>
-            Reporte publicado
-          </BannerFlotante>
-        )}
-
-        {estadoReporte === "sin_conexion" && (
-          <BannerFlotante variante="error" icono={<IconoAlerta size={20} color={PELIGRO} strokeWidth={2.25} />}>
-            Sin conexión. Tu reporte no está activo.
-          </BannerFlotante>
-        )}
-
-        {estadoReporte === "activo" && gpsError && !confirmacionVisible && (
-          <BannerFlotante variante="error" icono={<IconoAlerta size={20} color={PELIGRO} strokeWidth={2.25} />}>
-            No pudimos actualizar tu ubicación. Revisá el GPS.
-          </BannerFlotante>
-        )}
-
-        {/* Aviso cuando el reporte está por vencer, con opción de extenderlo */}
-        {estadoReporte === "activo" && reporteApuntoDeVencer && !confirmacionVisible && (
-          <div style={{
-            position: "absolute", bottom: 24, left: 24, right: 24, zIndex: 1000,
-            background: "rgba(217,119,6,0.08)", border: "1.5px solid rgba(217,119,6,0.3)", borderRadius: 16,
-            padding: "16px", textAlign: "center"
-          }}>
-            <p style={{
-              color: "#7C4A03", fontSize: 15, fontWeight: 600, margin: "0 0 10px",
-              display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-            }}>
-              <IconoReloj size={18} color="#D97706" strokeWidth={2.25} />
-              <span style={{ fontVariantNumeric: "tabular-nums" }}>
-                Tu reporte vence en {Math.max(1, Math.ceil((tiempoRestante ?? 0) / 60000))} min
-              </span>
-            </p>
-            <div style={{ display: "flex", justifyContent: "center" }}>
-              <Boton variante="advertencia" tamano="chico" full={false} onClick={refrescarReporte}>
-                Sigo esperando — actualizar
-              </Boton>
-            </div>
+          {/* Capa inferior: el FAB sube cuando aparece un snackbar, como en Android */}
+          <div className="pointer-events-none absolute inset-x-4 bottom-4 z-[1000] flex flex-col items-end gap-2">
+            {gpsPermiso === "ok" && miPosicion && (
+              <button
+                type="button"
+                aria-label="Centrar el mapa en mi ubicación"
+                onClick={() => { setSeguirMapa(true); setCentrarToken(t => t + 1) }}
+                className={`capa-estado pointer-events-auto flex size-14 items-center justify-center rounded-lg bg-surface-container-lowest shadow-elev-3 ${seguirMapa ? "text-primary" : "text-on-surface-variant"}`}
+              >
+                <IconoMiUbicacion size={24} strokeWidth={2} />
+              </button>
+            )}
+            {snackbar && <div key={confirmacionVisible ? "ok" : estadoReporte + String(gpsError) + String(reporteApuntoDeVencer)} className="pointer-events-auto w-full">{snackbar}</div>}
           </div>
-        )}
+        </div>
+
+        {/* Acciones al alcance del pulgar */}
+        <div className="flex shrink-0 flex-col gap-3 px-4 pt-4 pb-[calc(16px+env(safe-area-inset-bottom))]">
+          {estadoReporte === "activo" && reporteActivo?.tipo === "esperando" ? (
+            <>
+              <div className="flex gap-3">
+                <Boton variante="secundaria" tamano="mediano" className="flex-1" onClick={cancelarReporte}>
+                  Cancelar
+                </Boton>
+                <Boton variante="primaria" tamano="mediano" className="flex-1" onClick={subirAlBus}>
+                  <IconoCheck size={20} strokeWidth={2.5} />
+                  Ya subí
+                </Boton>
+              </div>
+              <Boton variante="texto" tamano="chico" onClick={() => abrirPicker("esperando", "cambiar")}>
+                Cambiar ruta
+              </Boton>
+            </>
+          ) : estadoReporte === "activo" && reporteActivo?.tipo === "en_bus" ? (
+            <>
+              <Boton variante="secundaria" tamano="mediano" onClick={cancelarReporte}>
+                Cancelar reporte
+              </Boton>
+              <Boton variante="texto" tamano="chico" onClick={() => abrirPicker("en_bus", "cambiar")}>
+                Cambiar ruta
+              </Boton>
+            </>
+          ) : (
+            <>
+              <Boton onClick={() => abrirPicker("en_bus")} disabled={cargando}>
+                {cargando && modo === "en_bus" ? <><Progreso /> Publicando…</> : <><IconoBus size={24} strokeWidth={2} /> Estoy en el bus</>}
+              </Boton>
+              <Boton variante="contorno" onClick={() => abrirPicker("esperando")} disabled={cargando}>
+                {cargando && modo === "esperando" ? <><Progreso /> Publicando…</> : <><IconoPin size={24} strokeWidth={2} /> Espero el bus</>}
+              </Boton>
+            </>
+          )}
+        </div>
       </div>
 
-      {/* Botones */}
-      <div style={{ flexShrink: 0, padding: "20px 20px 36px", display: "flex", flexDirection: "column", gap: 12 }}>
-        {estadoReporte === "activo" && reporteActivo?.tipo === "esperando" ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{ display: "flex", gap: 12 }}>
-              <Boton variante="secundaria" tamano="mediano" flex={1} onClick={cancelarReporte}>
-                Cancelar
-              </Boton>
-              <Boton variante="primaria" tamano="mediano" flex={1} onClick={subirAlBus}>
-                <IconoCheck size={18} color="#fff" strokeWidth={2.5} />
-                Ya subí
-              </Boton>
-            </div>
-            <button
-              onClick={() => abrirPicker("esperando", "cambiar")}
-              style={{ background: "none", border: "none", color: "#0E9F6E", fontSize: 15, fontWeight: 600, cursor: "pointer", padding: "8px" }}
-            >
-              Cambiar ruta
-            </button>
-          </div>
-        ) : estadoReporte === "activo" && reporteActivo?.tipo === "en_bus" ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <Boton variante="secundaria" tamano="mediano" onClick={cancelarReporte}>
-              Cancelar reporte
-            </Boton>
-            <button
-              onClick={() => abrirPicker("en_bus", "cambiar")}
-              style={{ background: "none", border: "none", color: "#0E9F6E", fontSize: 15, fontWeight: 600, cursor: "pointer", padding: "8px" }}
-            >
-              Cambiar ruta
-            </button>
-          </div>
-        ) : (
-          <>
-            <Boton onClick={() => abrirPicker("en_bus")} disabled={estadoReporte === "cargando"}>
-              {estadoReporte === "cargando" && modo === "en_bus" ? "Publicando..." : "Estoy en el bus"}
-            </Boton>
-            <Boton variante="contorno" onClick={() => abrirPicker("esperando")} disabled={estadoReporte === "cargando"}>
-              {estadoReporte === "cargando" && modo === "esperando" ? "Publicando..." : "Espero el bus"}
-            </Boton>
-          </>
-        )}
-      </div>
-
-      {/* Picker ruleta — <dialog> nativo: foco inicial, trampa de foco y cierre con Escape */}
+      {/* Selector de rutas: hoja inferior modal sobre <dialog> nativo (foco inicial,
+          trampa de foco, Escape y botón "atrás"). Entra con emphasized-decelerate,
+          sale con emphasized-accelerate y se puede cerrar arrastrando el asa. */}
       <dialog
         ref={dialogPickerRef}
-        className="hoja-picker"
+        className={`hoja ${pickerCerrando ? "cerrando" : ""}`}
         aria-labelledby="picker-titulo"
-        onCancel={() => setPickerAbierto(false)}
+        onCancel={(e) => { e.preventDefault(); cerrarPicker() }}
         onClose={() => setPickerAbierto(false)}
-        onClick={(e) => { if (e.target === dialogPickerRef.current) setPickerAbierto(false) }}
-        style={{ touchAction: "none" }}
+        onClick={(e) => { if (e.target === dialogPickerRef.current) cerrarPicker() }}
       >
-        <div style={{ width: "100%", background: "#fff", borderRadius: "28px 28px 0 0", paddingBottom: 40, touchAction: "none" }}>
-          <div style={{ width: 44, height: 5, background: "#E4E4E0", borderRadius: 3, margin: "16px auto 20px" }} />
-
-          <p id="picker-titulo" style={{ textAlign: "center", fontSize: 22, color: "#14171A", margin: "0 0 6px", fontWeight: 700, letterSpacing: -0.5 }}>
-            {modoPicker === "cambiar" ? "¿A qué ruta cambiás?" : modo === "en_bus" ? "¿En qué bus vas?" : "¿Qué bus esperás?"}
-          </p>
-          <p style={{ textAlign: "center", fontSize: 15, color: "#8B929C", margin: "0 0 16px", fontWeight: 400 }}>
-            Deslizá para seleccionar o escribí el número
-          </p>
+        <div
+          className="hoja-panel w-full max-w-[428px] rounded-t-xl bg-surface-container-lowest pb-[calc(16px+env(safe-area-inset-bottom))]"
+          style={{
+            transform: pickerCerrando ? "translateY(100%)" : `translateY(${desplazamientoHoja}px)`,
+            transition: arrastrandoHoja
+              ? "none"
+              : pickerCerrando
+                ? `transform ${DURACION.corta4}ms ${CURVA.emphasizedAccelerate}`
+                : `transform ${DURACION.media1}ms ${CURVA.standard}`,
+          }}
+        >
+          {/* Asa + título: zona de arrastre (objetivo táctil de 48 dp) */}
+          <div
+            className="cursor-grab touch-none select-none px-4 pb-2 active:cursor-grabbing"
+            onPointerDown={onAsaPointerDown}
+            onPointerMove={onAsaPointerMove}
+            onPointerUp={onAsaPointerUp}
+            onPointerCancel={onAsaPointerUp}
+          >
+            <div className="flex h-12 items-center justify-center" aria-hidden>
+              <div className="h-1 w-8 rounded-full bg-outline" />
+            </div>
+            <h2 id="picker-titulo" className="m-0 text-center text-title-large text-on-surface">{tituloPicker}</h2>
+            <p className="m-0 mt-1 text-center text-body-medium text-on-surface-variant">
+              Deslizá para elegir o escribí el número
+            </p>
+          </div>
 
           {/* Buscador numérico */}
-          <div style={{ padding: "0 20px 12px" }}>
-            <label htmlFor="busqueda-ruta" style={{ position: "absolute", width: 1, height: 1, padding: 0, margin: -1, overflow: "hidden", clip: "rect(0,0,0,0)", whiteSpace: "nowrap", border: 0 }}>
-              Buscar ruta por número
-            </label>
+          <div className="px-4 pt-2 pb-2">
+            <label htmlFor="busqueda-ruta" className="sr-only">Buscar ruta por número</label>
             <input
               id="busqueda-ruta"
               type="text"
               inputMode="numeric"
               pattern="[0-9]*"
+              autoComplete="off"
               value={busquedaRuta}
               onChange={(e) => onCambiarBusqueda(e.target.value)}
-              placeholder="Escribí el número de ruta"
-              style={{
-                width: "100%", padding: "14px 16px", borderRadius: 14,
-                border: "1.5px solid #E4E4E0", fontSize: 16, textAlign: "center",
-                color: "#14171A", outline: "none", boxSizing: "border-box",
-              }}
+              placeholder="Número de ruta"
+              className="h-14 w-full rounded-md border border-outline bg-surface-container-lowest px-4 text-center text-body-large text-on-surface outline-none transition-[border-color,box-shadow] duration-(--duracion-corta-3) ease-standard placeholder:text-on-surface-variant focus:border-2 focus:border-primary"
             />
           </div>
 
-            <div style={{ position: "relative", height: ITEM_HEIGHT * 5, overflow: "hidden", userSelect: "none", touchAction: "none" }}>
-              <div style={{
-                position: "absolute", top: "50%", left: 20, right: 20,
-                transform: "translateY(-50%)", height: ITEM_HEIGHT,
-                borderTop: "2.5px solid #0E9F6E", borderBottom: "2.5px solid #0E9F6E",
-                borderRadius: 14, background: "rgba(14,159,110,0.06)",
-                pointerEvents: "none", zIndex: 10,
-              }} />
+          {/* Lista con ajuste: 5 filas de 56 dp, la del centro es la elegida */}
+          <div className="relative" style={{ height: ALTO_FILA * FILAS_VISIBLES }}>
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-x-4 top-1/2 z-10 -translate-y-1/2 rounded-md border-2 border-primary bg-primary/5"
+              style={{ height: ALTO_FILA }}
+            />
+            <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 z-[5] bg-gradient-to-b from-surface-container-lowest to-transparent" style={{ height: ALTO_FILA * FILAS_RELLENO }} />
+            <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] bg-gradient-to-t from-surface-container-lowest to-transparent" style={{ height: ALTO_FILA * FILAS_RELLENO }} />
 
-              <div style={{
-                position: "absolute", top: 0, left: 0, right: 0, height: ITEM_HEIGHT * 2,
-                background: "linear-gradient(to bottom, rgba(255,255,255,1), rgba(255,255,255,0))",
-                pointerEvents: "none", zIndex: 5,
-              }} />
-              <div style={{
-                position: "absolute", bottom: 0, left: 0, right: 0, height: ITEM_HEIGHT * 2,
-                background: "linear-gradient(to top, rgba(255,255,255,1), rgba(255,255,255,0))",
-                pointerEvents: "none", zIndex: 5,
-              }} />
-
-              <div
-                onTouchStart={onTouchStart}
-                onTouchMove={onTouchMove}
-                onTouchEnd={onTouchEnd}
-                style={{
-                  position: "absolute", top: 0, left: 0, right: 0,
-                  transform: `translateY(${(2 - indiceRuta) * ITEM_HEIGHT}px)`,
-                  transition: isDragging.current ? "none" : "transform 0.25s cubic-bezier(0.25, 0.46, 0.45, 0.94)",
-                  touchAction: "none",
-                }}
-              >
-                {RUTAS.map((ruta, i) => {
-                  const distancia = Math.abs(i - indiceRuta)
-                  const activos = conteoActivos(ruta.id)
-                  return (
-                    <div
-                      key={ruta.id}
-                      style={{
-                        height: ITEM_HEIGHT,
-                        display: "flex", alignItems: "center", justifyContent: "center",
-                        gap: 10,
-                        opacity: distancia === 0 ? 1 : distancia === 1 ? 0.45 : 0.15,
-                        transform: `scale(${distancia === 0 ? 1 : distancia === 1 ? 0.85 : 0.7})`,
-                        transition: "all 0.25s",
-                      }}
-                    >
-                      <span style={{
-                        fontSize: distancia === 0 ? 44 : 20,
-                        fontWeight: 700,
-                        color: distancia === 0 ? "#0E9F6E" : "#8B929C",
-                        letterSpacing: -1,
-                        fontVariantNumeric: "tabular-nums",
-                        transition: "all 0.25s",
-                      }}>
-                        {ruta.id}
+            <div
+              ref={listaRutasRef}
+              role="listbox"
+              tabIndex={0}
+              aria-labelledby="picker-titulo"
+              aria-activedescendant={`ruta-${RUTAS[indiceRuta].id}`}
+              onScroll={onScrollLista}
+              onKeyDown={onTeclaLista}
+              className="lista-snap h-full outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
+              style={{ paddingBlock: ALTO_FILA * FILAS_RELLENO }}
+            >
+              {RUTAS.map((ruta, i) => {
+                const distancia = Math.abs(i - indiceRuta)
+                const activos = conteoActivos(ruta.id)
+                const elegida = distancia === 0
+                return (
+                  <div
+                    key={ruta.id}
+                    id={`ruta-${ruta.id}`}
+                    role="option"
+                    aria-selected={elegida}
+                    onClick={() => irAFila(i)}
+                    className="flex snap-center items-center justify-center gap-3 transition-[opacity,transform] duration-(--duracion-corta-4) ease-standard"
+                    style={{
+                      height: ALTO_FILA,
+                      opacity: elegida ? 1 : distancia === 1 ? 0.5 : 0.2,
+                      transform: `scale(${elegida ? 1 : distancia === 1 ? 0.85 : 0.7})`,
+                    }}
+                  >
+                    <span className={`tabular-nums ${elegida ? "text-display-small text-primary" : "text-title-large text-on-surface-variant"}`}>
+                      {ruta.id}
+                    </span>
+                    {activos > 0 && elegida && (
+                      <span className="rounded-sm bg-primary-container px-2 py-1 text-label-medium text-on-primary-container">
+                        {activos} activo{activos > 1 ? "s" : ""}
                       </span>
-                      {activos > 0 && distancia === 0 && (
-                        <span style={{
-                          fontSize: 13, color: "#0E9F6E", fontWeight: 600,
-                          background: "rgba(14,159,110,0.1)", padding: "4px 10px", borderRadius: 20
-                        }}>
-                          {activos} activo{activos > 1 ? "s" : ""}
-                        </span>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-
-            <div style={{ padding: "16px 20px 0" }}>
-              <Boton onClick={confirmarRuta}>Confirmar</Boton>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           </div>
-      </dialog>
 
-      <style>{`
-      @keyframes pulso {
-          0%, 100% { opacity: 1; transform: scale(1); }
-          50% { opacity: 0.4; transform: scale(0.8); }
-        }
-        @keyframes fadeIn {
-          from { opacity: 0; transform: translateY(8px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-      `}</style>
+          <div className="px-4 pt-4">
+            <Boton onClick={confirmarRuta}>Confirmar ruta {RUTAS[indiceRuta].id}</Boton>
+          </div>
+        </div>
+      </dialog>
     </PantallaFrame>
   )
+}
+
+// Indicador circular de progreso de M3 (20 dp, trazo de 2 dp) para botones en espera.
+function Progreso() {
+  return <span aria-hidden className="anim-girar size-5 rounded-full border-2 border-current border-t-transparent" />
 }

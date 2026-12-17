@@ -82,23 +82,37 @@ export function IconoAlerta({ size = 40, color = "currentColor", strokeWidth = 2
   )
 }
 
+export function IconoMiUbicacion({ size = 40, color = "currentColor", strokeWidth = 2 }: Props) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" stroke={color} {...base(strokeWidth)}>
+      <circle cx="12" cy="12" r="7" />
+      <circle cx="12" cy="12" r="2.5" fill={color} stroke="none" />
+      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+    </svg>
+  )
+}
+
 // Insignia circular con un pequeño acento asimétrico, para dar más personalidad
 // que un círculo plano centrado (patrón usado en onboarding y pantallas de estado).
+// El icono hereda el color del tono (currentColor); tamaños en múltiplos de 8.
+const tonos = {
+  primario: { fondo: "bg-primary-container text-primary", acento: "bg-marca" },
+  error: { fondo: "bg-error-container text-error", acento: "bg-error" },
+} as const
+
 export function Insignia({
-  children, tamano = 112, colorFondo, colorAcento,
-}: { children: React.ReactNode; tamano?: number; colorFondo: string; colorAcento: string }) {
+  children, tamano = 112, tono = "primario",
+}: { children: React.ReactNode; tamano?: 96 | 112; tono?: keyof typeof tonos }) {
+  const t = tonos[tono]
   return (
-    <div style={{ position: "relative", width: tamano, height: tamano, marginBottom: 28 }}>
-      <div style={{
-        position: "absolute", inset: 0, borderRadius: "50%", background: colorFondo,
-        display: "flex", alignItems: "center", justifyContent: "center",
-      }}>
+    <div aria-hidden className="relative mb-6 shrink-0" style={{ width: tamano, height: tamano }}>
+      <div className={`absolute inset-0 flex items-center justify-center rounded-full ${t.fondo}`}>
         {children}
       </div>
-      <div style={{
-        position: "absolute", top: -4, right: -2, width: tamano * 0.22, height: tamano * 0.22,
-        borderRadius: "50%", background: colorAcento,
-      }} />
+      <div
+        className={`absolute rounded-full ${t.acento}`}
+        style={{ top: -4, right: -4, width: tamano * 0.22, height: tamano * 0.22 }}
+      />
     </div>
   )
 }

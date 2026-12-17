@@ -7,38 +7,53 @@ type Props = {
   variante?: Variante
   tamano?: Tamano
   full?: boolean
-  flex?: number
+  className?: string
+  "aria-label"?: string
   children: React.ReactNode
 }
 
-const estilosVariante: Record<Variante, React.CSSProperties> = {
-  primaria: { background: "#0E9F6E", color: "#fff", border: "none", boxShadow: "0 4px 14px rgba(14,159,110,0.3)" },
-  secundaria: { background: "#fff", color: "#5C6470", border: "1.5px solid #E4E4E0" },
-  contorno: { background: "#fff", color: "#0E9F6E", border: "2px solid #0E9F6E" },
-  texto: { background: "none", color: "#0E9F6E", border: "none" },
-  advertencia: { background: "#D97706", color: "#fff", border: "none" },
+// Variantes de botón de Material 3 (design.md §9). Colores solo desde tokens.
+const clasesVariante: Record<Variante, string> = {
+  // Filled
+  primaria: "bg-primary text-on-primary hover:shadow-elev-1",
+  // Outlined neutro
+  secundaria: "bg-surface-container-lowest text-on-surface border border-outline",
+  // Outlined de acento (borde de 2 dp para que se lea al sol)
+  contorno: "bg-surface-container-lowest text-primary border-2 border-primary",
+  // Text
+  texto: "bg-transparent text-primary",
+  // Filled terciario
+  advertencia: "bg-tertiary text-on-tertiary",
 }
 
-const estilosTamano: Record<Tamano, React.CSSProperties> = {
-  grande: { padding: "22px", fontSize: 18, borderRadius: 16, fontWeight: 700, letterSpacing: -0.3 },
-  mediano: { padding: "20px", fontSize: 16, borderRadius: 16, fontWeight: 700 },
-  chico: { padding: "10px 20px", fontSize: 14, borderRadius: 12, fontWeight: 700 },
+// Alto en múltiplos de 8 y objetivo táctil mínimo de 48 dp (design.md §3).
+const clasesTamano: Record<Tamano, string> = {
+  grande: "h-16 px-6 rounded-lg text-title-large",
+  mediano: "h-14 px-6 rounded-lg text-title-medium",
+  chico: "min-h-12 px-6 rounded-full text-label-large",
 }
 
-export default function Boton({ onClick, disabled, variante = "primaria", tamano = "grande", full = true, flex, children }: Props) {
+const base =
+  "capa-estado inline-flex items-center justify-center gap-2 cursor-pointer " +
+  "transition-shadow duration-(--duracion-corta-3) ease-standard " +
+  "disabled:cursor-default disabled:shadow-none disabled:border-transparent " +
+  "disabled:bg-on-surface/12 disabled:text-on-surface/38"
+
+/** Clases del botón, para reusarlas en enlaces (<Link>) que se ven como botón. */
+export function clasesBoton(variante: Variante = "primaria", tamano: Tamano = "grande", full = true) {
+  return [base, clasesVariante[variante], clasesTamano[tamano], full ? "w-full" : ""].join(" ")
+}
+
+export default function Boton({
+  onClick, disabled, variante = "primaria", tamano = "grande", full = true, className = "", children, ...resto
+}: Props) {
   return (
     <button
+      type="button"
       onClick={onClick}
       disabled={disabled}
-      style={{
-        ...estilosVariante[variante],
-        ...estilosTamano[tamano],
-        width: full ? "100%" : undefined,
-        flex,
-        cursor: disabled ? "default" : "pointer",
-        opacity: disabled ? 0.6 : 1,
-        display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-      }}
+      aria-label={resto["aria-label"]}
+      className={`${clasesBoton(variante, tamano, full)} ${className}`}
     >
       {children}
     </button>

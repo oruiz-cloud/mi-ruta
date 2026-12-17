@@ -9,7 +9,7 @@ una ruta, y ven en un mapa en tiempo real dónde está la actividad reciente de 
 - **Supabase** (Postgres + Realtime) como backend — tabla `reportes`, sin autenticación de usuarios
 - **Leaflet / react-leaflet** para el mapa
 - **Serwist** para el service worker (PWA instalable, `app/sw.ts` → `public/sw.js`)
-- **Tailwind CSS v4** (tokens de diseño en `app/globals.css`, ver `@theme`)
+- **Tailwind CSS v4** (tokens de diseño en `app/globals.css`, ver `@theme`; la fuente de verdad es `design.md`, basado en Material Design 3)
 
 ## Desarrollo
 
