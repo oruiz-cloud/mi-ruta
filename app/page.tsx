@@ -41,6 +41,16 @@ const MAX_INTENTOS = 3
 const INTERVALO_REINTENTO = 30000
 const ITEM_HEIGHT = 80
 const AVISO_VENCIMIENTO = 2 * 60 * 1000 // NUEVO: avisar cuando falten 2 min o menos
+const INTERVALO_ENVIO_BUS = 10000 // cada cuánto se manda al servidor la posición de quien va en el bus
+
+// Privacidad (SPEC §7): nunca se publica la ubicación exacta de nadie.
+// Quien espera: 3 decimales (~110 m), basta para saber que hay gente en esa zona.
+// Quien va en el bus: 4 decimales (~11 m), igual que en la app.
+const DECIMALES: Record<TipoReporte, number> = { esperando: 3, en_bus: 4 }
+function redondear(valor: number, tipo: TipoReporte) {
+  const factor = 10 ** DECIMALES[tipo]
+  return Math.round(valor * factor) / factor
+}
 
 export default function Home() {
   const [onboardingVisto, setOnboardingVisto] = useState(true)
@@ -65,6 +75,10 @@ export default function Home() {
   const startIndex = useRef(0)
   const ultimoIndiceVibrado = useRef(0)
   const dialogPickerRef = useRef<HTMLDialogElement>(null)
+  const reporteActivoRef = useRef<Reporte | null>(null) // para leer el reporte desde callbacks del GPS
+  const ultimoEnvioBus = useRef(0)
+
+  useEffect(() => { reporteActivoRef.current = reporteActivo }, [reporteActivo])
 
   // Verificar si GPS está disponible
   useEffect(() => {
@@ -127,6 +141,18 @@ export default function Home() {
         const nuevaPosicion = { lat: pos.coords.latitude, lng: pos.coords.longitude }
         setMiPosicion(nuevaPosicion)
         if (Date.now() - ultimaActividad > TIMEOUT_GPS) { cancelarReporte(); return }
+        // Quien va en el bus manda su posición para que los demás vean moverse el bus.
+        const actual = reporteActivoRef.current
+        if (actual?.tipo === "en_bus" && Date.now() - ultimoEnvioBus.current >= INTERVALO_ENVIO_BUS) {
+          ultimoEnvioBus.current = Date.now()
+          supabase.from("reportes").update({
+            lat: redondear(nuevaPosicion.lat, "en_bus"),
+            lng: redondear(nuevaPosicion.lng, "en_bus"),
+            timestamp: Date.now(),
+          }).eq("id", actual.id).then(({ error }) => {
+            if (error) ultimoEnvioBus.current = 0 // reintenta con la próxima posición
+          })
+        }
         setReporteActivo(prev => {
           if (!prev) return prev
           const actualizado = { ...prev, ...nuevaPosicion, timestamp: Date.now() }
@@ -288,7 +314,7 @@ export default function Home() {
       const timestamp = Date.now()
       const { data, error } = await supabase.from("reportes").insert({
         ruta_id: ruta.id, ruta_nombre: ruta.nombre, ruta_color: ruta.color,
-        tipo, lat: pos.coords.latitude, lng: pos.coords.longitude, timestamp,
+        tipo, lat: redondear(pos.coords.latitude, tipo), lng: redondear(pos.coords.longitude, tipo), timestamp,
       }).select().single()
 
       if (error || !data) { setEstadoReporte("sin_conexion"); return }
@@ -341,6 +367,13 @@ export default function Home() {
   }
 
   function cancelarReporte() {
+    // Borra también el reporte del servidor, para que deje de verse en el mapa de los demás.
+    const id = reporteActivoRef.current?.id
+    if (id) {
+      setReportes(prev => prev.filter(r => r.id !== id))
+      supabase.from("reportes").delete().eq("id", id).then(() => {})
+    }
+    reporteActivoRef.current = null
     localStorage.removeItem(REPORTE_KEY)
     setReporteActivo(null)
     setEstadoReporte("idle")
