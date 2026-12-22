@@ -1,326 +1,176 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useEffect, useRef, useState } from "react"
 import Image from "next/image"
-import { supabase } from "@/lib/supabase"
 import BannerFlotante from "@/compartido/ui/BannerFlotante"
 import PantallaFrame from "@/compartido/ui/PantallaFrame"
 import { ACENTO, PELIGRO } from "@/compartido/ui/colores"
 import { IconoAlerta, IconoCheck } from "@/compartido/ui/Iconos"
 import { Mapa } from "@/modules/mapa"
 import { Onboarding, useOnboarding } from "@/modules/onboarding"
-import { AccionesReporte, AvisoVencimiento, BarraEstado, type Reporte, type TipoReporte } from "@/modules/reportes"
-import { SelectorRuta, type Ruta } from "@/modules/rutas"
-import { PantallaPedirUbicacion, PantallaUbicacionBloqueada } from "@/modules/ubicacion"
+import {
+  AccionesReporte, AvisoVencimiento, BarraEstado, useActividad, useMiReporte, type TipoReporte,
+} from "@/modules/reportes"
+import { SelectorRuta, buscarRuta, type Ruta } from "@/modules/rutas"
+import {
+  PantallaPedirUbicacion, PantallaUbicacionBloqueada, dentroDeManagua, useUbicacion, type Posicion,
+} from "@/modules/ubicacion"
 
-type Modo = "idle" | "en_bus" | "esperando"
-type EstadoReporte = "idle" | "cargando" | "activo" | "sin_conexion"
-type ModoPicker = "nuevo" | "cambiar" // NUEVO
+const ENVIO_POSICION_MS = 15_000
+const INACTIVIDAD_MS = 30 * 60_000
+const AVISO_VENCIMIENTO_MS = 2 * 60_000
 
-type FilaReporte = {
-  id: number | string
-  ruta_id: string
-  ruta_nombre: string
-  ruta_color: string
-  tipo: TipoReporte
-  lat: number
-  lng: number
-  timestamp: number
+const FUERA_DE_AREA = "Estás fuera del área de Managua que cubre Mi Ruta."
+const SIN_GPS = "No pudimos obtener tu ubicación. Revisá el GPS."
+
+type Selector = { modo: "nuevo" | "cambiar"; tipo: TipoReporte }
+
+function tituloSelector({ modo, tipo }: Selector) {
+  if (modo === "cambiar") return "¿A qué ruta cambiás?"
+  return tipo === "en_bus" ? "¿En qué bus vas?" : "¿Qué bus esperás?"
 }
-
-const REPORTE_KEY = "mi_ruta_reporte_activo"
-const TIMEOUT_REPORTE = 20 * 60 * 1000
-const TIMEOUT_GPS = 30 * 60 * 1000
-const MAX_INTENTOS = 3
-const INTERVALO_REINTENTO = 30000
-const AVISO_VENCIMIENTO = 2 * 60 * 1000
 
 export default function Home() {
   const onboarding = useOnboarding()
-  const [modo, setModo] = useState<Modo>("idle")
-  const [modoPicker, setModoPicker] = useState<ModoPicker>("nuevo") // NUEVO
-  const [pickerAbierto, setPickerAbierto] = useState(false)
-  const [rutaSeleccionada, setRutaSeleccionada] = useState<Ruta | null>(null)
-  const [estadoReporte, setEstadoReporte] = useState<EstadoReporte>("idle")
-  const [reporteActivo, setReporteActivo] = useState<Reporte | null>(null)
-  const [reportes, setReportes] = useState<Reporte[]>([])
-  const [miPosicion, setMiPosicion] = useState<{ lat: number; lng: number } | null>(null)
-  const [gpsPermiso, setGpsPermiso] = useState<"pendiente" | "ok" | "denegado">("pendiente")
+  const actividad = useActividad()
+  const { reporte, restanteMs, error, mostrarError, crear, modificar, cancelar } = useMiReporte()
+  const [selector, setSelector] = useState<Selector>({ modo: "nuevo", tipo: "en_bus" })
+  const [selectorAbierto, setSelectorAbierto] = useState(false)
+  const [publicando, setPublicando] = useState<TipoReporte | null>(null)
   const [confirmacionVisible, setConfirmacionVisible] = useState(false)
-  const [ultimaActividad, setUltimaActividad] = useState(Date.now())
-  const [gpsError, setGpsError] = useState(false)
-  const [ahora, setAhora] = useState(Date.now()) // NUEVO: para calcular tiempo restante del reporte
-  // Verificar si GPS está disponible
+  const ultimoToque = useRef(0)
+  const ultimoEnvio = useRef(0)
+
+  const ubicacion = useUbicacion({ seguir: reporte !== null, onPosicion: alMoverse })
+
   useEffect(() => {
-    if (!navigator.geolocation) setGpsPermiso("denegado")
+    const registrar = () => { ultimoToque.current = Date.now() }
+    registrar()
+    window.addEventListener("pointerdown", registrar)
+    return () => window.removeEventListener("pointerdown", registrar)
   }, [])
 
-  // Reporte activo propio
   useEffect(() => {
-    const raw = localStorage.getItem(REPORTE_KEY)
-    if (!raw) return
-    const r: Reporte = JSON.parse(raw)
-    if (Date.now() - r.timestamp < TIMEOUT_REPORTE) {
-      setReporteActivo(r)
-      setEstadoReporte("activo")
-      setModo(r.tipo === "en_bus" ? "en_bus" : "esperando")
-    } else {
-      localStorage.removeItem(REPORTE_KEY)
-    }
-  }, [])
+    if (!confirmacionVisible) return
+    const t = setTimeout(() => setConfirmacionVisible(false), 2000)
+    return () => clearTimeout(t)
+  }, [confirmacionVisible])
 
-  // Reportes desde Supabase + tiempo real
-  useEffect(() => {
-    const cargarReportes = async () => {
-      const { data, error } = await supabase.from("reportes").select("*").gt("timestamp", Date.now() - TIMEOUT_REPORTE)
-      if (!error && data) setReportes(data.map(mapearReporte))
-    }
-    cargarReportes()
-    const canal = supabase.channel("reportes_tiempo_real")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "reportes" },
-        (payload) => setReportes(prev => [...prev, mapearReporte(payload.new as FilaReporte)])
-      )
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "reportes" },
-        (payload) => {
-          const actualizado = mapearReporte(payload.new as FilaReporte)
-          setReportes(prev => prev.map(r => r.id === actualizado.id ? actualizado : r))
-        }
-      )
-      .on("postgres_changes", { event: "DELETE", schema: "public", table: "reportes" },
-        (payload) => {
-          const idEliminado = payload.old.id?.toString()
-          setReportes(prev => prev.filter(r => r.id !== idEliminado))
-        }
-      )
-      .subscribe()
-    return () => { supabase.removeChannel(canal) }
-  }, [])
-
-  // GPS watch cuando hay reporte activo
-  useEffect(() => {
-    if (estadoReporte !== "activo") return
-    const watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        setGpsError(false)
-        const nuevaPosicion = { lat: pos.coords.latitude, lng: pos.coords.longitude }
-        setMiPosicion(nuevaPosicion)
-        if (Date.now() - ultimaActividad > TIMEOUT_GPS) { cancelarReporte(); return }
-        setReporteActivo(prev => {
-          if (!prev) return prev
-          const actualizado = { ...prev, ...nuevaPosicion, timestamp: Date.now() }
-          localStorage.setItem(REPORTE_KEY, JSON.stringify(actualizado))
-          return actualizado
-        })
-      },
-      () => setGpsError(true),
-      { enableHighAccuracy: true, maximumAge: 10000 }
-    )
-    return () => navigator.geolocation.clearWatch(watchId)
-  }, [estadoReporte, ultimaActividad])
-
-  // Detectar actividad
-  useEffect(() => {
-    const actualizar = () => setUltimaActividad(Date.now())
-    window.addEventListener("touchstart", actualizar)
-    window.addEventListener("click", actualizar)
-    return () => { window.removeEventListener("touchstart", actualizar); window.removeEventListener("click", actualizar) }
-  }, [])
-
-  // NUEVO: reloj interno que se actualiza cada 15s mientras hay un reporte activo,
-  // para poder calcular cuánto le queda antes de vencer sin refrescar la página
-  useEffect(() => {
-    if (estadoReporte !== "activo") return
-    const intervalo = setInterval(() => setAhora(Date.now()), 15000)
-    return () => clearInterval(intervalo)
-  }, [estadoReporte])
-
-  // NUEVO: tiempo restante del reporte activo, y si está por vencer
-  const tiempoRestante = reporteActivo ? TIMEOUT_REPORTE - (ahora - reporteActivo.timestamp) : null
-  const reporteApuntoDeVencer = tiempoRestante !== null && tiempoRestante > 0 && tiempoRestante <= AVISO_VENCIMIENTO
-
-  // NUEVO: si el tiempo ya se agotó del todo mientras la app seguía abierta, cancelar solo
-  useEffect(() => {
-    if (estadoReporte === "activo" && tiempoRestante !== null && tiempoRestante <= 0) {
-      cancelarReporte()
-    }
-  }, [tiempoRestante, estadoReporte])
-
-  function mapearReporte(r: FilaReporte): Reporte {
-    return { id: r.id.toString(), rutaId: r.ruta_id, rutaNombre: r.ruta_nombre, rutaColor: r.ruta_color, tipo: r.tipo, lat: r.lat, lng: r.lng, timestamp: r.timestamp, trazas: [] }
+  // Quien espera ve su posición en el mapa, pero solo se publica la de quien va en el bus.
+  function alMoverse(posicion: Posicion) {
+    const ahora = Date.now()
+    if (ahora - ultimoToque.current > INACTIVIDAD_MS) return void cancelar()
+    if (reporte?.tipo !== "en_bus" || ahora - ultimoEnvio.current < ENVIO_POSICION_MS) return
+    if (!dentroDeManagua(posicion)) return
+    ultimoEnvio.current = ahora
+    void modificar({ accion: "posicion", posicion })
   }
 
-  function mostrarConfirmacion() {
-    setConfirmacionVisible(true)
-    setTimeout(() => setConfirmacionVisible(false), 2000)
+  async function posicionParaPublicar(): Promise<Posicion | null> {
+    const posicion = await ubicacion.obtener()
+    if (posicion && dentroDeManagua(posicion)) return posicion
+    mostrarError(posicion ? FUERA_DE_AREA : SIN_GPS)
+    return null
   }
 
-  function conteoActivos(rutaId: string) {
-    return reportes.filter(r => r.rutaId === rutaId && Date.now() - r.timestamp < TIMEOUT_REPORTE).length
-  }
-
-  // NUEVO: acepta un segundo parámetro para distinguir "reporte nuevo" de "cambiar ruta del reporte activo"
-  function abrirPicker(m: Modo, modoP: ModoPicker = "nuevo") {
-    setModo(m)
-    setModoPicker(modoP)
-    setPickerAbierto(true)
-  }
-
-  function pedirGPS() {
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setMiPosicion({ lat: pos.coords.latitude, lng: pos.coords.longitude })
-        setGpsPermiso("ok")
-      },
-      () => setGpsPermiso("denegado")
-    )
+  function abrirSelector(s: Selector) {
+    setSelector(s)
+    setSelectorAbierto(true)
   }
 
   async function confirmarRuta(ruta: Ruta) {
-    setPickerAbierto(false)
-
-    // NUEVO: si estamos cambiando la ruta de un reporte ya activo, solo actualizamos ese registro
-    if (modoPicker === "cambiar" && reporteActivo) {
-      setRutaSeleccionada(ruta)
-      const timestamp = Date.now()
-      const { error } = await supabase.from("reportes").update({
-        ruta_id: ruta.id, ruta_nombre: ruta.nombre, ruta_color: ruta.color, timestamp,
-      }).eq("id", reporteActivo.id)
-
-      if (error) { setEstadoReporte("sin_conexion"); return }
-
-      const actualizado: Reporte = { ...reporteActivo, rutaId: ruta.id, rutaNombre: ruta.nombre, rutaColor: ruta.color, timestamp }
-      localStorage.setItem(REPORTE_KEY, JSON.stringify(actualizado))
-      setReporteActivo(actualizado)
-      setAhora(Date.now())
-      mostrarConfirmacion()
+    setSelectorAbierto(false)
+    if (selector.modo === "cambiar") {
+      if (await modificar({ accion: "cambiar_ruta", rutaId: ruta.id })) setConfirmacionVisible(true)
       return
     }
-
-    setRutaSeleccionada(ruta)
-    setEstadoReporte("cargando")
-
-    const publicar = async (pos: GeolocationPosition) => {
-      const tipo = modo === "en_bus" ? "en_bus" : "esperando"
-      const timestamp = Date.now()
-      const { data, error } = await supabase.from("reportes").insert({
-        ruta_id: ruta.id, ruta_nombre: ruta.nombre, ruta_color: ruta.color,
-        tipo, lat: pos.coords.latitude, lng: pos.coords.longitude, timestamp,
-      }).select().single()
-
-      if (error || !data) { setEstadoReporte("sin_conexion"); return }
-
-      const reporte: Reporte = {
-        id: data.id.toString(), rutaId: ruta.id, rutaNombre: ruta.nombre,
-        rutaColor: ruta.color, tipo, lat: pos.coords.latitude,
-        lng: pos.coords.longitude, timestamp, trazas: [],
+    setPublicando(selector.tipo)
+    try {
+      if (selector.tipo === "esperando") {
+        await crear({ tipo: "esperando", rutaId: ruta.id })
+        return
       }
-      localStorage.setItem(REPORTE_KEY, JSON.stringify(reporte))
-      setReporteActivo(reporte)
-      setEstadoReporte("activo")
-      setAhora(Date.now())
-      if (modo === "en_bus") mostrarConfirmacion()
+      const posicion = await posicionParaPublicar()
+      if (posicion && await crear({ tipo: "en_bus", rutaId: ruta.id, posicion })) {
+        ultimoEnvio.current = Date.now()
+        setConfirmacionVisible(true)
+      }
+    } finally {
+      setPublicando(null)
     }
-
-    let intentos = 0
-    const intentar = () => {
-      navigator.geolocation.getCurrentPosition(publicar, () => {
-        intentos++
-        if (intentos < MAX_INTENTOS) setTimeout(intentar, INTERVALO_REINTENTO)
-        else setEstadoReporte("sin_conexion")
-      })
-    }
-    intentar()
   }
 
   async function subirAlBus() {
-    if (!reporteActivo) return
-    const actualizado: Reporte = { ...reporteActivo, tipo: "en_bus", timestamp: Date.now() }
-    const { error } = await supabase.from("reportes").update({ tipo: "en_bus", timestamp: actualizado.timestamp }).eq("id", reporteActivo.id)
-    if (error) { setEstadoReporte("sin_conexion"); return }
-    localStorage.setItem(REPORTE_KEY, JSON.stringify(actualizado))
-    setReporteActivo(actualizado)
-    setModo("en_bus")
-    setAhora(Date.now())
-    mostrarConfirmacion()
-  }
-
-  // NUEVO: extender el reporte activo sin cambiar de ruta (botón del aviso de vencimiento)
-  async function refrescarReporte() {
-    if (!reporteActivo) return
-    const timestamp = Date.now()
-    const { error } = await supabase.from("reportes").update({ timestamp }).eq("id", reporteActivo.id)
-    if (error) { setEstadoReporte("sin_conexion"); return }
-    const actualizado = { ...reporteActivo, timestamp }
-    localStorage.setItem(REPORTE_KEY, JSON.stringify(actualizado))
-    setReporteActivo(actualizado)
-    setAhora(Date.now())
-  }
-
-  function cancelarReporte() {
-    localStorage.removeItem(REPORTE_KEY)
-    setReporteActivo(null)
-    setEstadoReporte("idle")
-    setModo("idle")
-    setRutaSeleccionada(null)
+    setPublicando("en_bus")
+    try {
+      const posicion = await posicionParaPublicar()
+      if (posicion && await modificar({ accion: "subir", posicion })) {
+        ultimoEnvio.current = Date.now()
+        setConfirmacionVisible(true)
+      }
+    } finally {
+      setPublicando(null)
+    }
   }
 
   if (!onboarding.visto) return <Onboarding onTerminar={onboarding.terminar} />
-  if (gpsPermiso === "pendiente") return <PantallaPedirUbicacion onPedir={pedirGPS} />
-  if (gpsPermiso === "denegado") return <PantallaUbicacionBloqueada />
+  if (ubicacion.permiso === "pendiente") return <PantallaPedirUbicacion onPedir={ubicacion.pedir} />
+  if (ubicacion.permiso === "denegado") return <PantallaUbicacionBloqueada />
 
-  const buses = modo === "esperando" && rutaSeleccionada
-    ? reportes
-      .filter(r => r.rutaId === rutaSeleccionada.id && r.tipo === "en_bus" && r.id !== reporteActivo?.id)
-      .map(r => ({ id: r.id, lat: r.lat, lng: r.lng, rutaNombre: r.rutaNombre, color: r.rutaColor, actualizadoEn: r.timestamp }))
+  const buses = reporte?.tipo === "esperando"
+    ? actividad.buses.filter((b) => b.rutaId === reporte.rutaId).map((b) => {
+      const ruta = buscarRuta(b.rutaId)
+      return { ...b, rutaNombre: ruta?.nombre ?? b.rutaId, color: ruta?.color ?? ACENTO }
+    })
     : []
-  const activo = estadoReporte === "activo" ? reporteActivo : null
+  const mensajeError = error ?? (ubicacion.error ? "No pudimos actualizar tu ubicación. Revisá el GPS." : null)
 
   return (
     <PantallaFrame>
       <div style={{ flex: 1, position: "relative", minHeight: 0, borderRadius: "0 0 28px 28px", overflow: "hidden", boxShadow: "0 4px 20px rgba(0,0,0,0.08)" }}>
-        <Mapa buses={buses} miPosicion={miPosicion} ahora={ahora} />
+        <Mapa buses={buses} miPosicion={ubicacion.posicion} ahora={actividad.ahora} />
 
         <div style={{ position: "absolute", top: 16, left: 16, zIndex: 999, pointerEvents: "none", filter: "drop-shadow(0px 2px 8px rgba(0,0,0,0.2))" }}>
           <Image src="/icono.svg" alt="Mi Ruta" width={44} height={44} loading="eager" />
         </div>
 
-        {activo && <BarraEstado tipo={activo.tipo} rutaNombre={activo.rutaNombre} sinActividad={buses.length === 0} />}
+        {reporte && (
+          <BarraEstado
+            tipo={reporte.tipo}
+            rutaNombre={buscarRuta(reporte.rutaId)?.nombre ?? reporte.rutaId}
+            sinActividad={buses.length === 0}
+          />
+        )}
 
-        {confirmacionVisible && (
+        {/* Un solo aviso a la vez: comparten el mismo lugar en pantalla */}
+        {confirmacionVisible ? (
           <BannerFlotante variante="exito" animar icono={<IconoCheck size={22} color={ACENTO} strokeWidth={2.25} />}>
             Reporte publicado
           </BannerFlotante>
-        )}
-        {estadoReporte === "sin_conexion" && (
+        ) : mensajeError ? (
           <BannerFlotante variante="error" icono={<IconoAlerta size={20} color={PELIGRO} strokeWidth={2.25} />}>
-            Sin conexión. Tu reporte no está activo.
+            {mensajeError}
           </BannerFlotante>
-        )}
-        {activo && gpsError && !confirmacionVisible && (
-          <BannerFlotante variante="error" icono={<IconoAlerta size={20} color={PELIGRO} strokeWidth={2.25} />}>
-            No pudimos actualizar tu ubicación. Revisá el GPS.
-          </BannerFlotante>
-        )}
-        {activo && reporteApuntoDeVencer && !confirmacionVisible && (
-          <AvisoVencimiento tipo={activo.tipo} restanteMs={tiempoRestante ?? 0} onRenovar={refrescarReporte} />
-        )}
+        ) : reporte && restanteMs <= AVISO_VENCIMIENTO_MS ? (
+          <AvisoVencimiento tipo={reporte.tipo} restanteMs={restanteMs} onRenovar={() => modificar({ accion: "renovar" })} />
+        ) : null}
       </div>
 
       <AccionesReporte
-        tipo={activo?.tipo ?? null}
-        publicando={estadoReporte === "cargando" && modo !== "idle" ? modo : null}
-        onReportar={(tipo) => abrirPicker(tipo)}
-        onCambiarRuta={() => activo && abrirPicker(activo.tipo, "cambiar")}
+        tipo={reporte?.tipo ?? null}
+        publicando={publicando}
+        onReportar={(tipo) => abrirSelector({ modo: "nuevo", tipo })}
+        onCambiarRuta={() => reporte && abrirSelector({ modo: "cambiar", tipo: reporte.tipo })}
         onSubir={subirAlBus}
-        onCancelar={cancelarReporte}
+        onCancelar={cancelar}
       />
 
       <SelectorRuta
-        abierto={pickerAbierto}
-        titulo={modoPicker === "cambiar" ? "¿A qué ruta cambiás?" : modo === "en_bus" ? "¿En qué bus vas?" : "¿Qué bus esperás?"}
-        conteo={conteoActivos}
+        abierto={selectorAbierto}
+        titulo={tituloSelector(selector)}
+        conteo={actividad.conteo}
         onConfirmar={confirmarRuta}
-        onCerrar={() => setPickerAbierto(false)}
+        onCerrar={() => setSelectorAbierto(false)}
       />
     </PantallaFrame>
   )

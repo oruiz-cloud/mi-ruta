@@ -1,7 +1,7 @@
 "use client"
 
 import { INK_SUAVE } from "@/compartido/ui/colores"
-import type { TipoReporte } from "../tipos"
+import type { TipoReporte } from "../contrato"
 
 type Props = { tipo: TipoReporte; rutaNombre: string; sinActividad: boolean }
 

@@ -64,12 +64,12 @@ export default function MapaLeaflet({ buses, miPosicion, ahora }: Props) {
             key={bus.id}
             center={[bus.lat, bus.lng]}
             radius={10}
+            className="marcador-pulso" // en pathOptions no se aplica
             pathOptions={{
               color: bus.color,
               fillColor: bus.color,
               fillOpacity: 0.85,
               weight: 1,
-              className: "marcador-pulso",
             }}
           >
             <Popup>

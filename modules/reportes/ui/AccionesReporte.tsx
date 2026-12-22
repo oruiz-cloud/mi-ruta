@@ -2,7 +2,7 @@
 
 import Boton from "@/compartido/ui/Boton"
 import { IconoCheck } from "@/compartido/ui/Iconos"
-import type { TipoReporte } from "../tipos"
+import type { TipoReporte } from "../contrato"
 
 type Props = {
   tipo: TipoReporte | null // del reporte activo; null si no hay
@@ -22,9 +22,9 @@ export default function AccionesReporte({ tipo, publicando, onReportar, onCambia
             <Boton variante="secundaria" tamano="mediano" flex={1} onClick={onCancelar}>
               Cancelar
             </Boton>
-            <Boton variante="primaria" tamano="mediano" flex={1} onClick={onSubir}>
+            <Boton variante="primaria" tamano="mediano" flex={1} onClick={onSubir} disabled={publicando !== null}>
               <IconoCheck size={18} color="#fff" strokeWidth={2.5} />
-              Ya subí
+              {publicando !== null ? "Publicando..." : "Ya subí"}
             </Boton>
           </div>
           <button

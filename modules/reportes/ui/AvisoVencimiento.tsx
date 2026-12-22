@@ -2,7 +2,7 @@
 
 import Boton from "@/compartido/ui/Boton"
 import { IconoReloj } from "@/compartido/ui/Iconos"
-import type { TipoReporte } from "../tipos"
+import type { TipoReporte } from "../contrato"
 
 type Props = { tipo: TipoReporte; restanteMs: number; onRenovar: () => void }
 

@@ -1,4 +1,6 @@
-export type { Reporte, TipoReporte } from "./tipos"
+export type { TipoReporte } from "./contrato"
+export { useActividad } from "./cliente/useActividad"
+export { useMiReporte } from "./cliente/useMiReporte"
 export { default as AccionesReporte } from "./ui/AccionesReporte"
 export { default as AvisoVencimiento } from "./ui/AvisoVencimiento"
 export { default as BarraEstado } from "./ui/BarraEstado"
