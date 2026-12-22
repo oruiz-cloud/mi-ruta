@@ -5,6 +5,7 @@ import type { Posicion } from "./limites"
 
 const INTENTOS = 3
 const PAUSA_MS = 5_000
+const CLAVE_PERMISO = "mi_ruta_ubicacion_permitida" // solo si hubo permiso, nunca la posición
 
 const aPosicion = (p: GeolocationPosition): Posicion => ({ lat: p.coords.latitude, lng: p.coords.longitude })
 
@@ -19,7 +20,7 @@ type Opciones = { seguir: boolean; onPosicion: (p: Posicion) => void }
 
 // La posición se queda en el teléfono: decide qué publicar quien usa este hook.
 export function useUbicacion({ seguir, onPosicion }: Opciones) {
-  const [permiso, setPermiso] = useState<"pendiente" | "ok" | "denegado">("pendiente")
+  const [permiso, setPermiso] = useState<"comprobando" | "pendiente" | "ok" | "denegado">("comprobando")
   const [posicion, setPosicion] = useState<Posicion | null>(null)
   const [error, setError] = useState(false)
 
@@ -27,12 +28,57 @@ export function useUbicacion({ seguir, onPosicion }: Opciones) {
     if (!navigator.geolocation) return setPermiso("denegado")
     navigator.geolocation.getCurrentPosition(
       (p) => {
+        localStorage.setItem(CLAVE_PERMISO, "1")
         setPosicion(aPosicion(p))
+        setError(false)
         setPermiso("ok")
       },
-      () => setPermiso("denegado"),
+      (e) => {
+        if (e.code === e.PERMISSION_DENIED) {
+          localStorage.removeItem(CLAVE_PERMISO)
+          return setPermiso("denegado")
+        }
+        // Hay permiso pero no señal: se puede usar la app igual.
+        setError(true)
+        setPermiso("ok")
+      },
+      { maximumAge: 60_000, timeout: 15_000 },
     )
   }, [])
+
+  // Quien ya dio permiso entra directo al mapa, sin volver a tocar un botón.
+  useEffect(() => {
+    let vivo = true
+    let estado: PermissionStatus | null = null
+
+    function revisar() {
+      if (!vivo || !estado) return
+      if (estado.state === "granted") {
+        setPermiso("ok")
+        pedir()
+      } else if (estado.state === "denied") setPermiso("denegado")
+      // Safari puede responder "prompt" aunque ya se haya permitido antes.
+      else if (localStorage.getItem(CLAVE_PERMISO)) pedir()
+      else setPermiso("pendiente")
+    }
+
+    async function consultar() {
+      try {
+        estado = await navigator.permissions.query({ name: "geolocation" })
+        if (!vivo) return
+        estado.addEventListener("change", revisar)
+        revisar()
+      } catch {
+        if (vivo) setPermiso("pendiente") // navegador sin Permissions API
+      }
+    }
+
+    void consultar()
+    return () => {
+      vivo = false
+      estado?.removeEventListener("change", revisar)
+    }
+  }, [pedir])
 
   const activo = seguir && permiso === "ok"
 
@@ -47,6 +93,7 @@ export function useUbicacion({ seguir, onPosicion }: Opciones) {
       try {
         const p = await leerGps()
         setPosicion(p)
+        setError(false)
         return p
       } catch {
         // se reintenta
@@ -71,5 +118,5 @@ export function useUbicacion({ seguir, onPosicion }: Opciones) {
     return () => navigator.geolocation.clearWatch(id)
   }, [activo])
 
-  return { permiso, posicion, error: activo && error, pedir, obtener }
+  return { permiso, posicion, error, pedir, obtener }
 }

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist } from "next/font/google";
 import "./globals.css";
 
@@ -11,6 +11,9 @@ export const metadata: Metadata = {
   title: "Mi Ruta",
   description: "Sabé dónde está tu bus, en tiempo real.",
 };
+
+// En Android el teclado achica la página, así el selector no queda tapado.
+export const viewport: Viewport = { interactiveWidget: "resizes-content" };
 
 export default function RootLayout({
   children,

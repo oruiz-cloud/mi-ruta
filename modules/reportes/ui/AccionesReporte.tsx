@@ -1,6 +1,7 @@
 "use client"
 
 import Boton from "@/compartido/ui/Boton"
+import { ACENTO_FUERTE } from "@/compartido/ui/colores"
 import { IconoCheck } from "@/compartido/ui/Iconos"
 import type { TipoReporte } from "../contrato"
 
@@ -29,7 +30,7 @@ export default function AccionesReporte({ tipo, publicando, onReportar, onCambia
           </div>
           <button
             onClick={onCambiarRuta}
-            style={{ background: "none", border: "none", color: "#0E9F6E", fontSize: 15, fontWeight: 600, cursor: "pointer", padding: "8px" }}
+            style={{ background: "none", border: "none", color: ACENTO_FUERTE, minHeight: 44, fontSize: 15, fontWeight: 600, cursor: "pointer", padding: "8px" }}
           >
             Cambiar ruta
           </button>
@@ -41,7 +42,7 @@ export default function AccionesReporte({ tipo, publicando, onReportar, onCambia
           </Boton>
           <button
             onClick={onCambiarRuta}
-            style={{ background: "none", border: "none", color: "#0E9F6E", fontSize: 15, fontWeight: 600, cursor: "pointer", padding: "8px" }}
+            style={{ background: "none", border: "none", color: ACENTO_FUERTE, minHeight: 44, fontSize: 15, fontWeight: 600, cursor: "pointer", padding: "8px" }}
           >
             Cambiar ruta
           </button>

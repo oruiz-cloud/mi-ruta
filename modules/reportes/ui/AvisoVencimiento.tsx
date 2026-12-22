@@ -8,9 +8,9 @@ type Props = { tipo: TipoReporte; restanteMs: number; onRenovar: () => void }
 
 export default function AvisoVencimiento({ tipo, restanteMs, onRenovar }: Props) {
   return (
-    <div style={{
+    <div role="status" style={{
       position: "absolute", bottom: 24, left: 24, right: 24, zIndex: 1000,
-      background: "rgba(217,119,6,0.08)", border: "1.5px solid rgba(217,119,6,0.3)", borderRadius: 16,
+      background: "#FFF7E8", border: "1.5px solid #EBC78F", boxShadow: "0 4px 24px rgba(0,0,0,0.16)", borderRadius: 16,
       padding: "16px", textAlign: "center"
     }}>
       <p style={{

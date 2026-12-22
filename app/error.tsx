@@ -22,7 +22,7 @@ export default function Error({ reset }: { error: Error & { digest?: string }; r
         onClick={reset}
         style={{
           width: "100%", padding: "22px", borderRadius: 16, border: "none",
-          background: "#0E9F6E", color: "#fff", fontSize: 18, fontWeight: 700,
+          background: "#0A7A54", color: "#fff", fontSize: 18, fontWeight: 700,
           cursor: "pointer", boxShadow: "0 4px 14px rgba(14,159,110,0.3)",
         }}
       >

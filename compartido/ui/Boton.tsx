@@ -1,8 +1,11 @@
+import { ACENTO_FUERTE } from "./colores"
+
 type Variante = "primaria" | "secundaria" | "contorno" | "texto" | "advertencia"
 type Tamano = "grande" | "mediano" | "chico"
 
 type Props = {
   onClick?: () => void
+  type?: "button" | "submit"
   disabled?: boolean
   variante?: Variante
   tamano?: Tamano
@@ -12,11 +15,11 @@ type Props = {
 }
 
 const estilosVariante: Record<Variante, React.CSSProperties> = {
-  primaria: { background: "#0E9F6E", color: "#fff", border: "none", boxShadow: "0 4px 14px rgba(14,159,110,0.3)" },
+  primaria: { background: ACENTO_FUERTE, color: "#fff", border: "none", boxShadow: "0 4px 14px rgba(14,159,110,0.3)" },
   secundaria: { background: "#fff", color: "#5C6470", border: "1.5px solid #E4E4E0" },
-  contorno: { background: "#fff", color: "#0E9F6E", border: "2px solid #0E9F6E" },
-  texto: { background: "none", color: "#0E9F6E", border: "none" },
-  advertencia: { background: "#D97706", color: "#fff", border: "none" },
+  contorno: { background: "#fff", color: ACENTO_FUERTE, border: `2px solid ${ACENTO_FUERTE}` },
+  texto: { background: "none", color: ACENTO_FUERTE, border: "none" },
+  advertencia: { background: "#B45309", color: "#fff", border: "none" },
 }
 
 const estilosTamano: Record<Tamano, React.CSSProperties> = {
@@ -25,9 +28,10 @@ const estilosTamano: Record<Tamano, React.CSSProperties> = {
   chico: { padding: "10px 20px", fontSize: 14, borderRadius: 12, fontWeight: 700 },
 }
 
-export default function Boton({ onClick, disabled, variante = "primaria", tamano = "grande", full = true, flex, children }: Props) {
+export default function Boton({ onClick, type = "button", disabled, variante = "primaria", tamano = "grande", full = true, flex, children }: Props) {
   return (
     <button
+      type={type}
       onClick={onClick}
       disabled={disabled}
       style={{

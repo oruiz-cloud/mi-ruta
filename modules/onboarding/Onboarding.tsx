@@ -42,7 +42,7 @@ export default function Onboarding({ onTerminar }: { onTerminar: () => void }) {
           ) : (
             <Boton tamano="mediano" onClick={onTerminar}>Empezar</Boton>
           )}
-          <button onClick={onTerminar} style={{ background: "none", border: "none", color: "#8B929C", fontSize: 15, cursor: "pointer", padding: "10px" }}>
+          <button onClick={onTerminar} style={{ background: "none", border: "none", color: INK_SUAVE, minHeight: 44, fontSize: 15, cursor: "pointer", padding: "10px" }}>
             Saltar
           </button>
         </div>

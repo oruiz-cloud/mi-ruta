@@ -24,6 +24,7 @@ export function useMiReporte() {
   const [ahora, setAhora] = useState(() => Date.now())
   // Descarta respuestas viejas: una posición en vuelo no debe revivir un reporte cancelado.
   const version = useRef(0)
+  const faltaRecuperar = useRef(false)
 
   const reflejar = useCallback((r: MiReporte | null) => {
     setReporte(r && aActivo(r))
@@ -34,9 +35,11 @@ export function useMiReporte() {
     const v = ++version.current
     try {
       const { reporte } = await api.obtenerMio()
+      faltaRecuperar.current = false
       if (v === version.current) reflejar(reporte)
     } catch {
-      // Sin red al abrir: se puede usar el mapa igual.
+      // Sin red al abrir: se puede usar el mapa igual y se reintenta al volver.
+      faltaRecuperar.current = true
     }
   }, [reflejar])
 
@@ -44,6 +47,9 @@ export function useMiReporte() {
     localStorage.removeItem(CLAVE_ANTERIOR) // la versión anterior guardaba la ubicación aquí
     // eslint-disable-next-line react-hooks/set-state-in-effect -- el estado cambia tras la respuesta
     void recuperar()
+    const alVolverLaRed = () => { if (faltaRecuperar.current) void recuperar() }
+    window.addEventListener("online", alVolverLaRed)
+    return () => window.removeEventListener("online", alVolverLaRed)
   }, [recuperar])
 
   // Reloj para el aviso de vencimiento y para cerrar el reporte vencido.

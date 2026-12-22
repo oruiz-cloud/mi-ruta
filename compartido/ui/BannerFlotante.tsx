@@ -2,8 +2,8 @@ type Variante = "exito" | "error" | "advertencia"
 
 const estilos: Record<Variante, { fondo: string; borde?: string; texto: string; sombra?: string }> = {
   exito: { fondo: "#fff", texto: "#14171A", sombra: "0 4px 24px rgba(0,0,0,0.12)" },
-  error: { fondo: "rgba(220,38,38,0.06)", borde: "1.5px solid rgba(220,38,38,0.25)", texto: "#DC2626" },
-  advertencia: { fondo: "rgba(217,119,6,0.08)", borde: "1.5px solid rgba(217,119,6,0.3)", texto: "#7C4A03" },
+  error: { fondo: "#FEF2F2", borde: "1.5px solid #F3B4B4", texto: "#B42318", sombra: "0 4px 24px rgba(0,0,0,0.16)" },
+  advertencia: { fondo: "#FFF7E8", borde: "1.5px solid #EBC78F", texto: "#7C4A03" },
 }
 
 export default function BannerFlotante({
@@ -11,7 +11,7 @@ export default function BannerFlotante({
 }: { variante: Variante; icono: React.ReactNode; children: React.ReactNode; animar?: boolean }) {
   const e = estilos[variante]
   return (
-    <div style={{
+    <div role={variante === "error" ? "alert" : "status"} style={{
       position: "absolute", bottom: 24, left: 24, right: 24, zIndex: 1000,
       background: e.fondo, border: e.borde, boxShadow: e.sombra, borderRadius: 16,
       padding: "16px", textAlign: "center",

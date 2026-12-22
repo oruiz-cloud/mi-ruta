@@ -21,7 +21,7 @@ export default function NotFound() {
         href="/"
         style={{
           width: "100%", padding: "22px", borderRadius: 16, border: "none",
-          background: ACENTO, color: "#fff", fontSize: 18, fontWeight: 700,
+          background: "#0A7A54", color: "#fff", fontSize: 18, fontWeight: 700,
           textDecoration: "none", boxShadow: "0 4px 14px rgba(14,159,110,0.3)",
         }}
       >

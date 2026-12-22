@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import Image from "next/image"
 import BannerFlotante from "@/compartido/ui/BannerFlotante"
 import PantallaFrame from "@/compartido/ui/PantallaFrame"
-import { ACENTO, PELIGRO } from "@/compartido/ui/colores"
+import { ACENTO, ACENTO_FUERTE } from "@/compartido/ui/colores"
 import { IconoAlerta, IconoCheck } from "@/compartido/ui/Iconos"
 import { Mapa } from "@/modules/mapa"
 import { Onboarding, useOnboarding } from "@/modules/onboarding"
@@ -114,6 +114,7 @@ export default function Home() {
   }
 
   if (!onboarding.visto) return <Onboarding onTerminar={onboarding.terminar} />
+  if (ubicacion.permiso === "comprobando") return <PantallaFrame>{null}</PantallaFrame>
   if (ubicacion.permiso === "pendiente") return <PantallaPedirUbicacion onPedir={ubicacion.pedir} />
   if (ubicacion.permiso === "denegado") return <PantallaUbicacionBloqueada />
 
@@ -144,11 +145,11 @@ export default function Home() {
 
         {/* Un solo aviso a la vez: comparten el mismo lugar en pantalla */}
         {confirmacionVisible ? (
-          <BannerFlotante variante="exito" animar icono={<IconoCheck size={22} color={ACENTO} strokeWidth={2.25} />}>
+          <BannerFlotante variante="exito" animar icono={<IconoCheck size={22} color={ACENTO_FUERTE} strokeWidth={2.25} />}>
             Reporte publicado
           </BannerFlotante>
         ) : mensajeError ? (
-          <BannerFlotante variante="error" icono={<IconoAlerta size={20} color={PELIGRO} strokeWidth={2.25} />}>
+          <BannerFlotante variante="error" icono={<IconoAlerta size={20} color="#B42318" strokeWidth={2.25} />}>
             {mensajeError}
           </BannerFlotante>
         ) : reporte && restanteMs <= AVISO_VENCIMIENTO_MS ? (
@@ -168,6 +169,7 @@ export default function Home() {
       <SelectorRuta
         abierto={selectorAbierto}
         titulo={tituloSelector(selector)}
+        rutaActual={selector.modo === "cambiar" ? reporte?.rutaId ?? null : null}
         conteo={actividad.conteo}
         onConfirmar={confirmarRuta}
         onCerrar={() => setSelectorAbierto(false)}

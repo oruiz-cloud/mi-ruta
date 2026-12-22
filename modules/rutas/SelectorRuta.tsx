@@ -2,31 +2,25 @@
 
 import { useEffect, useRef, useState } from "react"
 import Boton from "@/compartido/ui/Boton"
-import { RUTAS, type Ruta } from "./catalogo"
+import { INK, INK_SUAVE } from "@/compartido/ui/colores"
+import { buscarRuta, type Ruta } from "./catalogo"
+import { elegirAlBuscar, filtrarRutas } from "./seleccion"
 
-const ITEM_HEIGHT = 80
+const CLAVE_ULTIMA = "mi_ruta_ultima_ruta"
 
 type Props = {
   abierto: boolean
   titulo: string
+  rutaActual: string | null // al cambiar de ruta: la que ya tiene el reporte
   conteo: (rutaId: string) => number
   onConfirmar: (ruta: Ruta) => void
   onCerrar: () => void
 }
 
-function vibrar() {
-  if (typeof navigator.vibrate === "function") navigator.vibrate(8)
-}
-
-export default function SelectorRuta({ abierto, titulo, conteo, onConfirmar, onCerrar }: Props) {
-  const [indiceRuta, setIndiceRuta] = useState(0)
-  const [busqueda, setBusqueda] = useState("")
-  const [arrastrando, setArrastrando] = useState(false)
-  const startY = useRef(0)
-  const startIndex = useRef(0)
+export default function SelectorRuta({ abierto, onCerrar, ...resto }: Props) {
   const dialogoRef = useRef<HTMLDialogElement>(null)
 
-  // showModal() da foco inicial, trampa de foco y cierre con Escape gratis
+  // showModal() da trampa de foco y cierre con Escape gratis
   useEffect(() => {
     const dialogo = dialogoRef.current
     if (!dialogo) return
@@ -46,153 +40,98 @@ export default function SelectorRuta({ abierto, titulo, conteo, onConfirmar, onC
     }
   }, [abierto])
 
-  function cerrar() {
-    setBusqueda("")
-    onCerrar()
+  return (
+    <dialog
+      ref={dialogoRef}
+      className="hoja-picker"
+      aria-labelledby="picker-titulo"
+      onClose={onCerrar}
+      onClick={(e) => { if (e.target === dialogoRef.current) onCerrar() }}
+    >
+      {/* Se monta al abrir: cada vez empieza sin búsqueda y con la última ruta */}
+      {abierto && <Contenido {...resto} />}
+    </dialog>
+  )
+}
+
+function Contenido({ titulo, rutaActual, conteo, onConfirmar }: Omit<Props, "abierto" | "onCerrar">) {
+  const [busqueda, setBusqueda] = useState("")
+  const [elegida, setElegida] = useState<string | null>(
+    () => rutaActual ?? buscarRuta(localStorage.getItem(CLAVE_ULTIMA) ?? "")?.id ?? null,
+  )
+  const tituloRef = useRef<HTMLHeadingElement>(null)
+  const listaRef = useRef<HTMLDivElement>(null)
+  const visibles = filtrarRutas(busqueda)
+  const ruta = elegida ? buscarRuta(elegida) : undefined
+  const puedeConfirmar = ruta !== undefined && ruta.id !== rutaActual
+
+  // El foco va al título y no al buscador, para que el teclado no tape las rutas.
+  useEffect(() => {
+    tituloRef.current?.focus()
+    listaRef.current?.querySelector("input:checked")?.scrollIntoView({ block: "center" })
+  }, [])
+
+  function buscar(valor: string) {
+    const numero = valor.replace(/[^0-9]/g, "").slice(0, 3)
+    setBusqueda(numero)
+    setElegida(elegirAlBuscar(numero, elegida))
   }
 
-  function onTouchStart(e: React.TouchEvent) {
-    setArrastrando(true)
-    startY.current = e.touches[0].clientY
-    startIndex.current = indiceRuta
-  }
-
-  function onTouchMove(e: React.TouchEvent) {
-    const delta = startY.current - e.touches[0].clientY
-    const nuevo = Math.round(startIndex.current + delta / ITEM_HEIGHT)
-    const indice = Math.max(0, Math.min(RUTAS.length - 1, nuevo))
-    if (indice === indiceRuta) return
-    setIndiceRuta(indice)
-    vibrar()
-  }
-
-  function onTouchEnd() {
-    setArrastrando(false)
-  }
-
-  function onCambiarBusqueda(valor: string) {
-    const soloNumeros = valor.replace(/[^0-9]/g, "")
-    setBusqueda(soloNumeros)
-    const encontrada = RUTAS.findIndex((r) => r.id === soloNumeros)
-    if (encontrada === -1) return
-    setIndiceRuta(encontrada)
-    vibrar()
+  function confirmar(e: React.FormEvent) {
+    e.preventDefault()
+    if (!ruta || !puedeConfirmar) return
+    localStorage.setItem(CLAVE_ULTIMA, ruta.id)
+    onConfirmar(ruta)
   }
 
   return (
-      <dialog
-        ref={dialogoRef}
-        className="hoja-picker"
-        aria-labelledby="picker-titulo"
-        onClose={cerrar}
-        onClick={(e) => { if (e.target === dialogoRef.current) cerrar() }}
-        style={{ touchAction: "none" }}
-      >
-        <div style={{ width: "100%", background: "#fff", borderRadius: "28px 28px 0 0", paddingBottom: 40, touchAction: "none" }}>
-          <div style={{ width: 44, height: 5, background: "#E4E4E0", borderRadius: 3, margin: "16px auto 20px" }} />
+    <form className="selector-hoja" onSubmit={confirmar}>
+      <div style={{ flexShrink: 0, padding: "20px 20px 12px", textAlign: "center" }}>
+        <h2 id="picker-titulo" ref={tituloRef} tabIndex={-1} style={{ fontSize: 22, color: INK, margin: "0 0 12px", fontWeight: 700, letterSpacing: -0.5, outline: "none" }}>
+          {titulo}
+        </h2>
+        <input
+          className="selector-busqueda"
+          id="busqueda-ruta"
+          aria-label="Buscar ruta por número"
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          enterKeyHint="done"
+          value={busqueda}
+          onChange={(e) => buscar(e.target.value)}
+          placeholder="Buscá por número"
+        />
+      </div>
 
-          <p id="picker-titulo" style={{ textAlign: "center", fontSize: 22, color: "#14171A", margin: "0 0 6px", fontWeight: 700, letterSpacing: -0.5 }}>
-            {titulo}
-          </p>
-          <p style={{ textAlign: "center", fontSize: 15, color: "#8B929C", margin: "0 0 16px", fontWeight: 400 }}>
-            Deslizá para seleccionar o escribí el número
-          </p>
-
-          {/* Buscador numérico */}
-          <div style={{ padding: "0 20px 12px" }}>
-            <label htmlFor="busqueda-ruta" style={{ position: "absolute", width: 1, height: 1, padding: 0, margin: -1, overflow: "hidden", clip: "rect(0,0,0,0)", whiteSpace: "nowrap", border: 0 }}>
-              Buscar ruta por número
+      <div ref={listaRef} className="selector-lista" role="radiogroup" aria-labelledby="picker-titulo">
+        {visibles.map((r) => {
+          const activos = conteo(r.id)
+          return (
+            <label key={r.id} className="placa-ruta">
+              <input
+                type="radio"
+                name="ruta"
+                value={r.id}
+                checked={r.id === elegida}
+                onChange={() => setElegida(r.id)}
+              />
+              <b>{r.id}</b>
+              {activos > 0 && <small>{activos} activo{activos > 1 ? "s" : ""}</small>}
             </label>
-            <input
-              id="busqueda-ruta"
-              type="text"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              value={busqueda}
-              onChange={(e) => onCambiarBusqueda(e.target.value)}
-              placeholder="Escribí el número de ruta"
-              style={{
-                width: "100%", padding: "14px 16px", borderRadius: 14,
-                border: "1.5px solid #E4E4E0", fontSize: 16, textAlign: "center",
-                color: "#14171A", outline: "none", boxSizing: "border-box",
-              }}
-            />
-          </div>
+          )
+        })}
+      </div>
 
-            <div style={{ position: "relative", height: ITEM_HEIGHT * 5, overflow: "hidden", userSelect: "none", touchAction: "none" }}>
-              <div style={{
-                position: "absolute", top: "50%", left: 20, right: 20,
-                transform: "translateY(-50%)", height: ITEM_HEIGHT,
-                borderTop: "2.5px solid #0E9F6E", borderBottom: "2.5px solid #0E9F6E",
-                borderRadius: 14, background: "rgba(14,159,110,0.06)",
-                pointerEvents: "none", zIndex: 10,
-              }} />
+      <p role="status" style={{ flexShrink: 0, margin: 0, padding: visibles.length === 0 ? "12px 20px 20px" : 0, textAlign: "center", fontSize: 15, color: INK_SUAVE }}>
+        {visibles.length === 0 && `No encontramos la ruta ${busqueda}. Revisá el número.`}
+      </p>
 
-              <div style={{
-                position: "absolute", top: 0, left: 0, right: 0, height: ITEM_HEIGHT * 2,
-                background: "linear-gradient(to bottom, rgba(255,255,255,1), rgba(255,255,255,0))",
-                pointerEvents: "none", zIndex: 5,
-              }} />
-              <div style={{
-                position: "absolute", bottom: 0, left: 0, right: 0, height: ITEM_HEIGHT * 2,
-                background: "linear-gradient(to top, rgba(255,255,255,1), rgba(255,255,255,0))",
-                pointerEvents: "none", zIndex: 5,
-              }} />
-
-              <div
-                onTouchStart={onTouchStart}
-                onTouchMove={onTouchMove}
-                onTouchEnd={onTouchEnd}
-                style={{
-                  position: "absolute", top: 0, left: 0, right: 0,
-                  transform: `translateY(${(2 - indiceRuta) * ITEM_HEIGHT}px)`,
-                  transition: arrastrando ? "none" : "transform 0.25s cubic-bezier(0.25, 0.46, 0.45, 0.94)",
-                  touchAction: "none",
-                }}
-              >
-                {RUTAS.map((ruta, i) => {
-                  const distancia = Math.abs(i - indiceRuta)
-                  const activos = conteo(ruta.id)
-                  return (
-                    <div
-                      key={ruta.id}
-                      style={{
-                        height: ITEM_HEIGHT,
-                        display: "flex", alignItems: "center", justifyContent: "center",
-                        gap: 10,
-                        opacity: distancia === 0 ? 1 : distancia === 1 ? 0.45 : 0.15,
-                        transform: `scale(${distancia === 0 ? 1 : distancia === 1 ? 0.85 : 0.7})`,
-                        transition: "all 0.25s",
-                      }}
-                    >
-                      <span style={{
-                        fontSize: distancia === 0 ? 44 : 20,
-                        fontWeight: 700,
-                        color: distancia === 0 ? "#0E9F6E" : "#8B929C",
-                        letterSpacing: -1,
-                        fontVariantNumeric: "tabular-nums",
-                        transition: "all 0.25s",
-                      }}>
-                        {ruta.id}
-                      </span>
-                      {activos > 0 && distancia === 0 && (
-                        <span style={{
-                          fontSize: 13, color: "#0E9F6E", fontWeight: 600,
-                          background: "rgba(14,159,110,0.1)", padding: "4px 10px", borderRadius: 20
-                        }}>
-                          {activos} activo{activos > 1 ? "s" : ""}
-                        </span>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-
-            <div style={{ padding: "16px 20px 0" }}>
-              <Boton onClick={() => { setBusqueda(""); onConfirmar(RUTAS[indiceRuta]) }}>Confirmar</Boton>
-            </div>
-          </div>
-      </dialog>
+      <div style={{ flexShrink: 0, padding: "12px 20px 24px", borderTop: "1px solid #E4E4E0" }}>
+        <Boton type="submit" tamano="mediano" disabled={!puedeConfirmar}>
+          {!ruta ? "Elegí una ruta" : puedeConfirmar ? `Confirmar ruta ${ruta.id}` : `Ya estás en la ruta ${ruta.id}`}
+        </Boton>
+      </div>
+    </form>
   )
 }

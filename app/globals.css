@@ -13,6 +13,7 @@
   --color-surface: #FAFAF8;
   --color-border: #E4E4E0;
   --color-accent: #0E9F6E;
+  --color-accent-strong: #0A7A54;
   --color-warning: #D97706;
   --color-danger: #DC2626;
   --font-sans: var(--font-geist-sans);
@@ -73,12 +74,95 @@ dialog.hoja-picker {
   background: transparent;
   display: none;
   align-items: flex-end;
+  justify-content: center;
 }
 dialog.hoja-picker[open] {
   display: flex;
 }
 dialog.hoja-picker::backdrop {
   background: rgba(0,0,0,0.5);
+}
+
+.selector-hoja {
+  width: 100%;
+  max-width: 428px;
+  max-height: calc(100dvh - 16px);
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-radius: 28px 28px 0 0;
+}
+.selector-busqueda {
+  width: 100%;
+  padding: 12px 16px;
+  border: 1.5px solid #8B929C;
+  border-radius: 14px;
+  font-size: 16px;
+  text-align: center;
+  color: var(--color-ink);
+}
+.selector-busqueda::placeholder {
+  color: var(--color-ink-soft);
+  opacity: 1;
+}
+.selector-lista {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  align-content: start;
+  gap: 8px;
+  padding: 4px 20px 12px;
+  scroll-padding: 12px;
+}
+/* Placa de ruta: un radio nativo da toque, teclado y lector de pantalla. */
+.placa-ruta {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  border: 1.5px solid var(--color-border);
+  border-radius: 12px;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+.placa-ruta input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.placa-ruta b {
+  font-size: 20px;
+  line-height: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.placa-ruta small {
+  font-size: 12px;
+  line-height: 14px;
+  font-weight: 600;
+  color: var(--color-accent-strong);
+}
+.placa-ruta:has(input:checked) {
+  background: var(--color-accent-strong);
+  border-color: var(--color-accent-strong);
+  color: #fff;
+}
+.placa-ruta:has(input:checked) small {
+  color: #fff;
+}
+.placa-ruta:has(input:focus-visible),
+.selector-busqueda:focus-visible {
+  outline: 3px solid var(--color-ink);
+  outline-offset: 2px;
+}
+@media (min-width: 640px) {
+  dialog.hoja-picker { align-items: center; }
+  .selector-hoja { border-radius: 28px; }
 }
 
 @keyframes pulso {
