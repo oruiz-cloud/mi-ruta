@@ -1,4 +1,8 @@
-import { Ruta } from "@/types"
+export type Ruta = {
+  id: string
+  nombre: string
+  color: string
+}
 
 export const RUTAS: Ruta[] = [
   { id: "101", nombre: "Ruta 101", color: "#0E9F6E" },
@@ -32,3 +36,7 @@ export const RUTAS: Ruta[] = [
   { id: "261", nombre: "Ruta 261", color: "#0E9F6E" },
   { id: "262", nombre: "Ruta 262", color: "#0E9F6E" },
 ]
+
+export function buscarRuta(id: string): Ruta | undefined {
+  return RUTAS.find((r) => r.id === id)
+}

@@ -1,6 +1,6 @@
 "use client"
 
-import { IconoAlerta, Insignia } from "@/components/Iconos"
+import { IconoAlerta, Insignia } from "@/compartido/ui/Iconos"
 
 const INK = "#14171A"
 const INK_SUAVE = "#5C6470"

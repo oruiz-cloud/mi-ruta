@@ -1,9 +1,3 @@
-export type Ruta = {
-  id: string
-  nombre: string
-  color: string
-}
-
 export type TipoReporte = "en_bus" | "esperando"
 
 export type Traza = {

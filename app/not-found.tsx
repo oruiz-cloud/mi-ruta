@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { IconoPin, Insignia } from "@/components/Iconos"
+import { IconoPin, Insignia } from "@/compartido/ui/Iconos"
 
 const INK = "#14171A"
 const INK_SUAVE = "#5C6470"
