@@ -13,7 +13,7 @@ import {
 } from "@/modules/reportes"
 import { SelectorRuta, buscarRuta, type Ruta } from "@/modules/rutas"
 import {
-  PantallaPedirUbicacion, PantallaUbicacionBloqueada, dentroDeManagua, useUbicacion, type Posicion,
+  EnlaceAjustes, PantallaPedirUbicacion, PantallaUbicacionBloqueada, dentroDeManagua, useUbicacion, type Posicion,
 } from "@/modules/ubicacion"
 
 const ENVIO_POSICION_MS = 15_000
@@ -131,6 +131,7 @@ export default function Home() {
       return { ...b, rutaNombre: ruta?.nombre ?? b.rutaId, color: ruta?.color ?? ACENTO }
     })
     : []
+  const esErrorDeGps = error === SIN_GPS || (!error && ubicacion.error)
   const mensajeError = error ?? (ubicacion.error ? "No pudimos actualizar tu ubicación. Revisá el GPS." : null)
 
   return (
@@ -158,6 +159,7 @@ export default function Home() {
         ) : mensajeError ? (
           <BannerFlotante variante="error" icono={<IconoAlerta size={20} color="#B42318" strokeWidth={2.25} />}>
             {mensajeError}
+            {esErrorDeGps && <EnlaceAjustes alVolver={ubicacion.pedir} />}
           </BannerFlotante>
         ) : reporte && restanteMs <= AVISO_VENCIMIENTO_MS ? (
           <AvisoVencimiento tipo={reporte.tipo} restanteMs={restanteMs} onRenovar={() => modificar({ accion: "renovar" })} />

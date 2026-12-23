@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { detectarSistema } from "@/modules/ubicacion/ajustes"
 import { buscarPosicion } from "@/modules/ubicacion/buscar"
 import { distanciaM, formatearDistancia, masCercano } from "@/modules/ubicacion/distancia"
 
@@ -55,5 +56,15 @@ describe("búsqueda del GPS", () => {
     control.abort()
     expect(await p).toBeNull()
     expect(leer).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("sistema del teléfono", () => {
+  it("distingue Android, iPhone, iPad y computadora", () => {
+    const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"
+    expect(detectarSistema("Mozilla/5.0 (Linux; Android 14; K)", 5)).toBe("android")
+    expect(detectarSistema("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", 5)).toBe("ios")
+    expect(detectarSistema(mac, 5)).toBe("ios")
+    expect(detectarSistema(mac, 0)).toBe("otro")
   })
 })
