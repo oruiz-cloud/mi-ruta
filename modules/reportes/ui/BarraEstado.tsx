@@ -21,7 +21,7 @@ export default function BarraEstado({ tipo, rutaNombre, sinActividad }: Props) {
             animation: "pulso 1.5s ease-in-out infinite",
             marginRight: 10, flexShrink: 0,
           }} />
-          {tipo === "en_bus" ? "Viajando en la ruta" : "Esperando la ruta"}&nbsp;{rutaNombre}
+          {tipo === "en_bus" ? "Viajando en la" : "Esperando la"}&nbsp;{rutaNombre}
         </span>
         {tipo === "esperando" && sinActividad && (
           <span style={{ color: INK_SUAVE, fontSize: 12, fontWeight: 600, background: "#F0F0EE", padding: "4px 10px", borderRadius: 20, flexShrink: 0 }}>

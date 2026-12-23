@@ -165,6 +165,45 @@ dialog.hoja-picker::backdrop {
   .selector-hoja { border-radius: 28px; }
 }
 
+/* Controles sobre el mapa, debajo de la barra de estado. */
+.mapa-controles {
+  position: absolute;
+  top: 76px;
+  left: 16px;
+  right: 16px;
+  z-index: 1000;
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+}
+.mapa-control {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--color-ink);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 10px rgba(20,23,26,0.18);
+  cursor: pointer;
+}
+.mapa-control-centrar {
+  width: 44px;
+  padding: 0;
+  margin-left: auto;
+  border-radius: 50%;
+}
+.mapa-control:focus-visible {
+  outline: 3px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
 @keyframes pulso {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.4; transform: scale(0.8); }

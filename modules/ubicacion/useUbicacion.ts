@@ -1,10 +1,9 @@
 "use client"
 
 import { useCallback, useEffect, useEffectEvent, useState } from "react"
+import { buscarPosicion } from "./buscar"
 import type { Posicion } from "./limites"
 
-const INTENTOS = 3
-const PAUSA_MS = 5_000
 const CLAVE_PERMISO = "mi_ruta_ubicacion_permitida" // solo si hubo permiso, nunca la posición
 
 const aPosicion = (p: GeolocationPosition): Posicion => ({ lat: p.coords.latitude, lng: p.coords.longitude })
@@ -86,20 +85,14 @@ export function useUbicacion({ seguir, onPosicion }: Opciones) {
   // la última posición es la actual. Pedir otra puede agotar el tiempo estando quieto.
   const actual = activo && !error ? posicion : null
 
-  const obtener = useCallback(async (): Promise<Posicion | null> => {
+  const obtener = useCallback(async (senal: AbortSignal): Promise<Posicion | null> => {
     if (actual) return actual
-    for (let i = 0; i < INTENTOS; i++) {
-      if (i > 0) await new Promise((r) => setTimeout(r, PAUSA_MS))
-      try {
-        const p = await leerGps()
-        setPosicion(p)
-        setError(false)
-        return p
-      } catch {
-        // se reintenta
-      }
+    const p = await buscarPosicion(leerGps, senal)
+    if (p) {
+      setPosicion(p)
+      setError(false)
     }
-    return null
+    return p
   }, [actual])
 
   const alMoverse = useEffectEvent((p: Posicion) => {

@@ -1,23 +1,37 @@
 "use client"
 
 import Boton from "@/compartido/ui/Boton"
-import { ACENTO_FUERTE } from "@/compartido/ui/colores"
+import { ACENTO_FUERTE, INK } from "@/compartido/ui/colores"
 import { IconoCheck } from "@/compartido/ui/Iconos"
 import type { TipoReporte } from "../contrato"
 
 type Props = {
   tipo: TipoReporte | null // del reporte activo; null si no hay
   publicando: TipoReporte | null
+  buscandoGps: boolean
+  onDejarDeBuscar: () => void
   onReportar: (tipo: TipoReporte) => void
   onCambiarRuta: () => void
   onSubir: () => void
   onCancelar: () => void
 }
 
-export default function AccionesReporte({ tipo, publicando, onReportar, onCambiarRuta, onSubir, onCancelar }: Props) {
+export default function AccionesReporte({
+  tipo, publicando, buscandoGps, onDejarDeBuscar, onReportar, onCambiarRuta, onSubir, onCancelar,
+}: Props) {
   return (
     <div style={{ flexShrink: 0, padding: "20px 20px 36px", display: "flex", flexDirection: "column", gap: 12 }}>
-      {tipo === "esperando" ? (
+      {buscandoGps ? (
+        // Reemplaza a las demás acciones: "Cancelar" aquí se confundiría con cancelar el reporte.
+        <>
+          <p role="status" style={{ margin: 0, padding: "20px 0", textAlign: "center", fontSize: 16, fontWeight: 600, color: INK }}>
+            Buscando tu ubicación. Puede tardar un minuto.
+          </p>
+          <Boton variante="secundaria" tamano="mediano" onClick={onDejarDeBuscar}>
+            Dejar de buscar
+          </Boton>
+        </>
+      ) : tipo === "esperando" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ display: "flex", gap: 12 }}>
             <Boton variante="secundaria" tamano="mediano" flex={1} onClick={onCancelar}>

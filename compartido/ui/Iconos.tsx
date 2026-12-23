@@ -54,6 +54,16 @@ export function IconoRed({ size = 40, color = "currentColor", strokeWidth = 2 }:
   )
 }
 
+export function IconoCentrar({ size = 40, color = "currentColor", strokeWidth = 2 }: Props) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" stroke={color} {...base(strokeWidth)}>
+      <circle cx="12" cy="12" r="6.5" />
+      <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" />
+      <circle cx="12" cy="12" r="2.25" fill={color} stroke="none" />
+    </svg>
+  )
+}
+
 export function IconoCheck({ size = 40, color = "currentColor", strokeWidth = 2 }: Props) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" stroke={color} {...base(strokeWidth)}>

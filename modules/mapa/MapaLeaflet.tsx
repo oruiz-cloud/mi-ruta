@@ -1,9 +1,15 @@
 "use client"
 
-import { useEffect } from "react"
-import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from "react-leaflet"
+import { useEffect, useState } from "react"
+import { createPortal } from "react-dom"
+import type { LatLngBounds } from "leaflet"
+import { MapContainer, TileLayer, CircleMarker, Popup, useMapEvents } from "react-leaflet"
 import "leaflet/dist/leaflet.css"
-import { CENTRO_MANAGUA, LIMITES_MANAGUA, type Posicion } from "@/modules/ubicacion"
+import { ACENTO_FUERTE } from "@/compartido/ui/colores"
+import { IconoBus, IconoCentrar } from "@/compartido/ui/Iconos"
+import {
+  CENTRO_MANAGUA, LIMITES_MANAGUA, distanciaM, formatearDistancia, masCercano, type Posicion,
+} from "@/modules/ubicacion"
 
 export type MarcadorBus = Posicion & {
   id: string
@@ -23,12 +29,61 @@ const LIMITES_MAPA: [[number, number], [number, number]] = [
   [LIMITES_MANAGUA.norte, LIMITES_MANAGUA.este],
 ]
 
-function CentrarMapa({ pos }: { pos: Posicion | null }) {
-  const map = useMap()
+const ZOOM_CERCA = 15
+
+// Sigue a la persona hasta que mueve el mapa; desde ahí el mapa se queda donde lo dejó.
+function Controles({ buses, miPosicion }: Pick<Props, "buses" | "miPosicion">) {
+  const [siguiendo, setSiguiendo] = useState(true)
+  const [vista, setVista] = useState<LatLngBounds | null>(null)
+  const map = useMapEvents({
+    dragstart: () => setSiguiendo(false),
+    keydown: (e) => { if (e.originalEvent.key.startsWith("Arrow")) setSiguiendo(false) },
+    moveend: () => setVista(map.getBounds()),
+    resize: () => setVista(map.getBounds()),
+  })
+
   useEffect(() => {
-    if (pos) map.setView([pos.lat, pos.lng], 15)
-  }, [pos, map])
-  return null
+    if (siguiendo && miPosicion) map.panTo([miPosicion.lat, miPosicion.lng])
+  }, [siguiendo, miPosicion, map])
+
+  const visible = vista ?? map.getBounds()
+  const lejano = buses.some((b) => visible.contains([b.lat, b.lng]))
+    ? null
+    : masCercano(miPosicion ?? map.getCenter(), buses)
+
+  function centrar() {
+    if (!miPosicion) return
+    map.setView([miPosicion.lat, miPosicion.lng], Math.max(map.getZoom(), ZOOM_CERCA), { animate: false })
+    setSiguiendo(true)
+  }
+
+  function verBus(bus: MarcadorBus) {
+    setSiguiendo(false)
+    const puntos: [number, number][] = [[bus.lat, bus.lng]]
+    if (miPosicion) puntos.push([miPosicion.lat, miPosicion.lng])
+    // Deja libre la franja de arriba, donde van el estado y estos controles.
+    map.fitBounds(puntos, { paddingTopLeft: [32, 128], paddingBottomRight: [32, 32], maxZoom: ZOOM_CERCA })
+  }
+
+  return createPortal(
+    <div className="mapa-controles">
+      {lejano && (
+        <button type="button" className="mapa-control" onClick={() => verBus(lejano)}>
+          <IconoBus size={20} color={ACENTO_FUERTE} />
+          {miPosicion
+            ? `Bus más cercano a ${formatearDistancia(distanciaM(miPosicion, lejano))}`
+            : "Ver el bus en el mapa"}
+        </button>
+      )}
+      {!siguiendo && miPosicion && (
+        <button type="button" className="mapa-control mapa-control-centrar" onClick={centrar} aria-label="Centrar en mi ubicación">
+          <IconoCentrar size={22} color={ACENTO_FUERTE} />
+        </button>
+      )}
+    </div>,
+    // Fuera del contenedor de Leaflet, para que tocar un botón no mueva el mapa.
+    map.getContainer().parentElement!,
+  )
 }
 
 export default function MapaLeaflet({ buses, miPosicion, ahora }: Props) {
@@ -38,7 +93,7 @@ export default function MapaLeaflet({ buses, miPosicion, ahora }: Props) {
     <>
       <MapContainer
         center={[centro.lat, centro.lng]}
-        zoom={15}
+        zoom={ZOOM_CERCA}
         minZoom={11} // evita alejar tanto el zoom que se vea todo el país
         maxBounds={LIMITES_MAPA}
         maxBoundsViscosity={1.0} // límite firme, no se puede arrastrar más allá
@@ -49,7 +104,7 @@ export default function MapaLeaflet({ buses, miPosicion, ahora }: Props) {
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           attribution="© OpenStreetMap"
         />
-        <CentrarMapa pos={miPosicion} />
+        <Controles buses={buses} miPosicion={miPosicion} />
 
         {miPosicion && (
           <CircleMarker

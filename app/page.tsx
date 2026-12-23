@@ -38,6 +38,8 @@ export default function Home() {
   const [selectorAbierto, setSelectorAbierto] = useState(false)
   const [publicando, setPublicando] = useState<TipoReporte | null>(null)
   const [confirmacionVisible, setConfirmacionVisible] = useState(false)
+  const [buscandoGps, setBuscandoGps] = useState(false)
+  const busqueda = useRef<AbortController | null>(null)
   const ultimoToque = useRef(0)
   const ultimoEnvio = useRef(0)
 
@@ -67,7 +69,12 @@ export default function Home() {
   }
 
   async function posicionParaPublicar(): Promise<Posicion | null> {
-    const posicion = await ubicacion.obtener()
+    const control = new AbortController()
+    busqueda.current = control
+    setBuscandoGps(true)
+    const posicion = await ubicacion.obtener(control.signal)
+    setBuscandoGps(false)
+    if (control.signal.aborted) return null // lo decidió la persona: no es un error
     if (posicion && dentroDeManagua(posicion)) return posicion
     mostrarError(posicion ? FUERA_DE_AREA : SIN_GPS)
     return null
@@ -160,6 +167,8 @@ export default function Home() {
       <AccionesReporte
         tipo={reporte?.tipo ?? null}
         publicando={publicando}
+        buscandoGps={buscandoGps}
+        onDejarDeBuscar={() => busqueda.current?.abort()}
         onReportar={(tipo) => abrirSelector({ modo: "nuevo", tipo })}
         onCambiarRuta={() => reporte && abrirSelector({ modo: "cambiar", tipo: reporte.tipo })}
         onSubir={subirAlBus}
